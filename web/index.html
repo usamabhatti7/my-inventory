@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MyInventory</title>
+<link rel="icon" href="/assets/logo.svg">
+<link rel="stylesheet" href="/web/app.css">
+</head>
+<body>
+<div id="splash">
+  <div class="splash-in">
+    <img src="/assets/logo.svg" alt="" class="splash-logo">
+    <div class="splash-name">My<b>Inventory</b></div>
+    <div class="splash-bar"><i></i></div>
+  </div>
+</div>
+<div id="app">
+  <aside id="side">
+    <div class="brand"><img src="/assets/logo.svg" alt=""><span>My<b>Inventory</b></span></div>
+    <nav id="nav"></nav>
+    <div class="side-foot">
+      <button class="kbd-hint" data-act="palette"><span id="ic-search"></span> Quick search <kbd>Ctrl K</kbd></button>
+      <div class="ver">IT Asset Management · v<span id="ver"></span></div>
+      <div class="credit">Created by <b>Usama Bhatti</b><br>by <b>UB Labs</b></div>
+    </div>
+  </aside>
+  <main>
+    <header id="top">
+      <h1 id="title">Dashboard</h1>
+      <div class="top-actions">
+        <div class="menu-wrap">
+          <button class="btn primary" data-act="newmenu"><span class="i-plus"></span> New</button>
+          <div id="newmenu" class="menu"></div>
+        </div>
+        <button class="icon-btn" data-act="theme" title="Toggle theme" id="themebtn"></button>
+      </div>
+    </header>
+    <section id="view"></section>
+  </main>
+</div>
+<div id="drawer-wrap"><div class="backdrop" data-act="closedrawer"></div><aside id="drawer"></aside></div>
+<div id="modal-wrap"><div class="backdrop" data-act="closemodal"></div><div id="modal"></div></div>
+<div id="palette-wrap"><div class="backdrop" data-act="closepalette"></div><div id="palette"></div></div>
+<div id="toasts"></div>
+<div id="print-area"></div>
+<input type="file" id="file-import" accept=".xlsx,.xlsm" hidden>
+<input type="file" id="file-restore" accept=".db" hidden>
+<script>window.__TOKEN__="%%TOKEN%%";</script>
+<script src="/web/app.js"></script>
+</body>
+</html>

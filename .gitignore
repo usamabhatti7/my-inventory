@@ -1,0 +1,9 @@
+build/
+dist/
+*.spec
+__pycache__/
+*.db
+*.db-wal
+*.db-shm
+*.xlsx
+window-profile/

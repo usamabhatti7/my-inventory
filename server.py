@@ -1,0 +1,529 @@
+"""MyInventory backend: SQLite + JSON API (stdlib only, plus openpyxl for Excel)."""
+import io, json, os, re, shutil, sqlite3, sys, tempfile, threading, time, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+
+APP_NAME = "MyInventory"
+VERSION = "1.1"
+
+def resource(*p):
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, *p)
+
+def data_dir():
+    if getattr(sys, "frozen", False):
+        d = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "MyInventory")
+    else:
+        d = os.path.dirname(os.path.abspath(__file__))
+    os.makedirs(d, exist_ok=True); return d
+
+DB_PATH = os.path.join(data_dir(), "myinventory.db")
+
+DEFAULT_CATS = [("Desktop", "DSK", "monitor"), ("Laptop", "LAP", "laptop"), ("Mac", "MAC", "apple"),
+                ("Monitor", "MON", "monitor"), ("Keyboard", "KBD", "keyboard"), ("Mouse", "MOU", "mouse"),
+                ("Mousepad", "PAD", "square"), ("Headphones", "HPH", "headphones"), ("Mobile", "MOB", "phone"),
+                ("USB/HDD", "STR", "drive"), ("Printer", "PRN", "printer"), ("Other", "OTH", "box")]
+COMPUTING = ("Desktop", "Laptop", "Mac")
+STATUSES = ["Assigned", "In Stock", "Repair", "Inactive", "Retired", "Lost"]
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS departments(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, head TEXT DEFAULT '', notes TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS categories(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, prefix TEXT NOT NULL, icon TEXT DEFAULT 'box');
+CREATE TABLE IF NOT EXISTS employees(id INTEGER PRIMARY KEY, emp_code TEXT DEFAULT '', name TEXT NOT NULL, designation TEXT DEFAULT '',
+  department_id INTEGER REFERENCES departments(id), location TEXT DEFAULT '', email TEXT DEFAULT '', phone TEXT DEFAULT '',
+  status TEXT DEFAULT 'Active', created TEXT);
+CREATE TABLE IF NOT EXISTS assets(id INTEGER PRIMARY KEY, tag TEXT UNIQUE, category_id INTEGER REFERENCES categories(id),
+  model TEXT DEFAULT '', serial TEXT DEFAULT '', mac TEXT DEFAULT '', cpu TEXT DEFAULT '', ram_storage TEXT DEFAULT '', display TEXT DEFAULT '',
+  purchase_date TEXT DEFAULT '', warranty_until TEXT DEFAULT '', status TEXT DEFAULT 'In Stock', ownership TEXT DEFAULT 'Company',
+  notes TEXT DEFAULT '', employee_id INTEGER REFERENCES employees(id), assigned_date TEXT DEFAULT '', created TEXT);
+CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, ts TEXT, action TEXT, detail TEXT, asset_id INTEGER, employee_id INTEGER);
+CREATE INDEX IF NOT EXISTS ix_assets_emp ON assets(employee_id);
+CREATE INDEX IF NOT EXISTS ix_log_asset ON log(asset_id);
+"""
+
+def now(): return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+def today(): return datetime.date.today().isoformat()
+def clean(v): return re.sub(r"\s+", " ", str(v if v is not None else "").replace("\t", " ")).strip()
+
+class ApiError(Exception):
+    def __init__(self, msg, code=400): super().__init__(msg); self.code = code
+
+def conn():
+    c = sqlite3.connect(DB_PATH, timeout=15); c.row_factory = sqlite3.Row
+    c.execute("PRAGMA foreign_keys=ON"); return c
+
+def init_db():
+    c = conn(); c.executescript(SCHEMA)
+    if not c.execute("SELECT 1 FROM categories").fetchone():
+        c.executemany("INSERT INTO categories(name,prefix,icon) VALUES (?,?,?)", DEFAULT_CATS)
+    c.commit(); c.close()
+
+def rows(c, sql, a=()): return [dict(r) for r in c.execute(sql, a)]
+def one(c, sql, a=()):
+    r = c.execute(sql, a).fetchone(); return dict(r) if r else None
+def log(c, action, detail, asset_id=None, employee_id=None):
+    c.execute("INSERT INTO log(ts,action,detail,asset_id,employee_id) VALUES (?,?,?,?,?)", (now(), action, detail, asset_id, employee_id))
+
+ASSET_SQL = """SELECT a.id,a.tag,a.category_id,c.name AS category,c.icon AS icon,a.model,a.serial,a.mac,a.cpu,a.ram_storage,a.display,
+ a.purchase_date,a.warranty_until,a.status,a.ownership,a.notes,a.employee_id,e.name AS employee_name,e.emp_code,d.name AS department,a.assigned_date
+ FROM assets a JOIN categories c ON c.id=a.category_id LEFT JOIN employees e ON e.id=a.employee_id LEFT JOIN departments d ON d.id=e.department_id"""
+EMP_SQL = """SELECT e.*, d.name AS department,
+ (SELECT COUNT(*) FROM assets a WHERE a.employee_id=e.id) AS asset_count
+ FROM employees e LEFT JOIN departments d ON d.id=e.department_id"""
+
+def next_tag(c, cat_id):
+    pre = c.execute("SELECT prefix FROM categories WHERE id=?", (cat_id,)).fetchone()
+    if not pre: raise ApiError("Unknown category")
+    pre = pre[0]; mx = 0
+    for (t,) in c.execute("SELECT tag FROM assets WHERE tag LIKE ?", (pre + "-%",)):
+        m = re.fullmatch(re.escape(pre) + r"-(\d+)", t or "")
+        if m: mx = max(mx, int(m.group(1)))
+    return f"{pre}-{mx+1:04d}"
+
+# ---------------------------------------------------------------- handlers
+def list_assets(c, q):
+    sql, a = ASSET_SQL + " WHERE 1=1", []
+    g = lambda k: (q.get(k) or [""])[0]
+    if g("category"): sql += " AND c.name=?"; a.append(g("category"))
+    if g("status"): sql += " AND a.status=?"; a.append(g("status"))
+    if g("department"): sql += " AND d.name=?"; a.append(g("department"))
+    if g("employee_id"): sql += " AND a.employee_id=?"; a.append(g("employee_id"))
+    if g("unassigned") == "1": sql += " AND a.employee_id IS NULL"
+    for w in g("q").split():
+        cols = ["a.tag", "a.model", "a.serial", "a.mac", "a.cpu", "a.notes", "e.name", "c.name", "d.name", "a.ram_storage"]
+        sql += " AND (" + " OR ".join(f"{x} LIKE ?" for x in cols) + ")"; a += [f"%{w}%"] * len(cols)
+    return rows(c, sql + " ORDER BY a.tag", a)
+
+def save_asset(c, data, aid=None):
+    d = {k: clean(data.get(k)) for k in ("model", "serial", "mac", "cpu", "ram_storage", "display", "purchase_date",
+                                         "warranty_until", "status", "ownership", "notes")}
+    d["mac"] = d["mac"].lower()
+    cat = int(data.get("category_id") or 0)
+    if not cat or not c.execute("SELECT 1 FROM categories WHERE id=?", (cat,)).fetchone(): raise ApiError("Choose a category")
+    emp = data.get("employee_id") or None
+    emp = int(emp) if emp else None
+    if emp and not c.execute("SELECT 1 FROM employees WHERE id=?", (emp,)).fetchone(): raise ApiError("User not found")
+    if d["status"] not in STATUSES: d["status"] = "Assigned" if emp else "In Stock"
+    if emp and d["status"] == "In Stock": d["status"] = "Assigned"
+    if not emp and d["status"] == "Assigned": d["status"] = "In Stock"
+    if d["mac"]:
+        dup = one(c, "SELECT tag FROM assets WHERE lower(mac)=? AND id IS NOT ?", (d["mac"], aid))
+        if dup and not data.get("allow_dup_mac"): raise ApiError(f"MAC address already used by {dup['tag']}", 409)
+    if aid is None:
+        tag = clean(data.get("tag")) or next_tag(c, cat)
+        if one(c, "SELECT 1 x FROM assets WHERE tag=?", (tag,)): raise ApiError(f"Asset tag {tag} already exists", 409)
+        cur = c.execute("""INSERT INTO assets(tag,category_id,model,serial,mac,cpu,ram_storage,display,purchase_date,warranty_until,status,ownership,notes,employee_id,assigned_date,created)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (tag, cat, d["model"], d["serial"], d["mac"], d["cpu"], d["ram_storage"], d["display"],
+            d["purchase_date"], d["warranty_until"], d["status"], d["ownership"] or "Company", d["notes"], emp, today() if emp else "", now()))
+        aid = cur.lastrowid
+        log(c, "Asset added", f"{tag} {d['model']}".strip(), aid, emp)
+        if emp: log(c, "Issued", f"{tag} issued", aid, emp)
+    else:
+        old = one(c, "SELECT * FROM assets WHERE id=?", (aid,))
+        if not old: raise ApiError("Asset not found", 404)
+        tag = clean(data.get("tag")) or old["tag"]
+        if tag != old["tag"] and one(c, "SELECT 1 x FROM assets WHERE tag=? AND id<>?", (tag, aid)): raise ApiError(f"Asset tag {tag} already exists", 409)
+        ad = old["assigned_date"] if emp == old["employee_id"] else (today() if emp else "")
+        c.execute("""UPDATE assets SET tag=?,category_id=?,model=?,serial=?,mac=?,cpu=?,ram_storage=?,display=?,purchase_date=?,warranty_until=?,
+            status=?,ownership=?,notes=?,employee_id=?,assigned_date=? WHERE id=?""", (tag, cat, d["model"], d["serial"], d["mac"], d["cpu"], d["ram_storage"],
+            d["display"], d["purchase_date"], d["warranty_until"], d["status"], d["ownership"] or "Company", d["notes"], emp, ad, aid))
+        log(c, "Asset edited", tag, aid, emp)
+        if emp != old["employee_id"]: log(c, "Issued" if emp else "Returned", f"{tag} " + ("issued" if emp else "returned"), aid, emp or old["employee_id"])
+    return aid
+
+def assign(c, aid, emp_id):
+    a = one(c, "SELECT * FROM assets WHERE id=?", (aid,))
+    if not a: raise ApiError("Asset not found", 404)
+    e = one(c, "SELECT * FROM employees WHERE id=?", (emp_id,))
+    if not e: raise ApiError("User not found", 404)
+    if a["employee_id"] and a["employee_id"] != emp_id:
+        prev = one(c, "SELECT name FROM employees WHERE id=?", (a["employee_id"],))
+        log(c, "Transferred", f"{a['tag']} moved from {prev['name']} to {e['name']}", aid, emp_id)
+    else:
+        log(c, "Issued", f"{a['tag']} issued to {e['name']}", aid, emp_id)
+    c.execute("UPDATE assets SET employee_id=?,status='Assigned',assigned_date=? WHERE id=?", (emp_id, today(), aid))
+
+def release(c, aid, status="In Stock"):
+    a = one(c, "SELECT a.*,e.name en FROM assets a LEFT JOIN employees e ON e.id=a.employee_id WHERE a.id=?", (aid,))
+    if not a: raise ApiError("Asset not found", 404)
+    c.execute("UPDATE assets SET employee_id=NULL,status=?,assigned_date='' WHERE id=?", (status, aid))
+    log(c, "Returned", f"{a['tag']} returned" + (f" by {a['en']}" if a["en"] else ""), aid, a["employee_id"])
+
+def save_employee(c, data, eid=None):
+    name = clean(data.get("name"))
+    if not name: raise ApiError("Name is required")
+    dep = data.get("department_id") or None
+    dep = int(dep) if dep else None
+    d = {k: clean(data.get(k)) for k in ("emp_code", "designation", "location", "email", "phone")}
+    status = data.get("status") if data.get("status") in ("Active", "Inactive") else "Active"
+    if eid is None:
+        cur = c.execute("INSERT INTO employees(emp_code,name,designation,department_id,location,email,phone,status,created) VALUES (?,?,?,?,?,?,?,?,?)",
+                        (d["emp_code"], name, d["designation"], dep, d["location"], d["email"], d["phone"], status, now()))
+        eid = cur.lastrowid; log(c, "User added", name, None, eid)
+    else:
+        if not one(c, "SELECT 1 x FROM employees WHERE id=?", (eid,)): raise ApiError("User not found", 404)
+        c.execute("UPDATE employees SET emp_code=?,name=?,designation=?,department_id=?,location=?,email=?,phone=?,status=? WHERE id=?",
+                  (d["emp_code"], name, d["designation"], dep, d["location"], d["email"], d["phone"], status, eid))
+        log(c, "User edited", name, None, eid)
+    return eid
+
+def delete_employee(c, eid, q):
+    e = one(c, "SELECT * FROM employees WHERE id=?", (eid,))
+    if not e: raise ApiError("User not found", 404)
+    n = c.execute("SELECT COUNT(*) FROM assets WHERE employee_id=?", (eid,)).fetchone()[0]
+    if n and (q.get("return") or [""])[0] != "1":
+        raise ApiError(f"{e['name']} still holds {n} asset(s). Return them first or confirm return-and-delete.", 409)
+    for (aid,) in c.execute("SELECT id FROM assets WHERE employee_id=?", (eid,)).fetchall(): release(c, aid)
+    c.execute("DELETE FROM employees WHERE id=?", (eid,)); log(c, "User deleted", e["name"])
+
+def save_department(c, data, did=None):
+    name = clean(data.get("name"))
+    if not name: raise ApiError("Department name is required")
+    if one(c, "SELECT 1 x FROM departments WHERE lower(name)=lower(?) AND id IS NOT ?", (name, did)): raise ApiError("Department already exists", 409)
+    head, notes = clean(data.get("head")), clean(data.get("notes"))
+    if did is None:
+        did = c.execute("INSERT INTO departments(name,head,notes) VALUES (?,?,?)", (name, head, notes)).lastrowid
+        log(c, "Department added", name)
+    else:
+        c.execute("UPDATE departments SET name=?,head=?,notes=? WHERE id=?", (name, head, notes, did)); log(c, "Department edited", name)
+    return did
+
+def delete_department(c, did, q):
+    d = one(c, "SELECT * FROM departments WHERE id=?", (did,))
+    if not d: raise ApiError("Department not found", 404)
+    n = c.execute("SELECT COUNT(*) FROM employees WHERE department_id=?", (did,)).fetchone()[0]
+    if n:
+        to = (q.get("reassign") or [""])[0]
+        if to == "none": c.execute("UPDATE employees SET department_id=NULL WHERE department_id=?", (did,))
+        elif to.isdigit() and int(to) != did: c.execute("UPDATE employees SET department_id=? WHERE department_id=?", (int(to), did))
+        else: raise ApiError(f"{n} user(s) belong to {d['name']}. Choose where to move them.", 409)
+    c.execute("DELETE FROM departments WHERE id=?", (did,)); log(c, "Department deleted", d["name"])
+
+def save_category(c, data, cid=None):
+    name, pre = clean(data.get("name")), re.sub(r"[^A-Za-z0-9]", "", clean(data.get("prefix"))).upper()[:4]
+    if not name: raise ApiError("Category name is required")
+    pre = pre or name[:3].upper(); icon = clean(data.get("icon")) or "box"
+    if one(c, "SELECT 1 x FROM categories WHERE lower(name)=lower(?) AND id IS NOT ?", (name, cid)): raise ApiError("Category already exists", 409)
+    if cid is None:
+        cid = c.execute("INSERT INTO categories(name,prefix,icon) VALUES (?,?,?)", (name, pre, icon)).lastrowid; log(c, "Category added", name)
+    else:
+        c.execute("UPDATE categories SET name=?,prefix=?,icon=? WHERE id=?", (name, pre, icon, cid)); log(c, "Category edited", name)
+    return cid
+
+def delete_category(c, cid):
+    cat = one(c, "SELECT * FROM categories WHERE id=?", (cid,))
+    if not cat: raise ApiError("Category not found", 404)
+    n = c.execute("SELECT COUNT(*) FROM assets WHERE category_id=?", (cid,)).fetchone()[0]
+    if n: raise ApiError(f"{n} asset(s) use the category {cat['name']}. Move or delete them first.", 409)
+    c.execute("DELETE FROM categories WHERE id=?", (cid,)); log(c, "Category deleted", cat["name"])
+
+def bootstrap(c):
+    return {"version": VERSION, "departments": rows(c, "SELECT d.*,(SELECT COUNT(*) FROM employees e WHERE e.department_id=d.id) AS users,"
+            "(SELECT COUNT(*) FROM assets a JOIN employees e ON e.id=a.employee_id WHERE e.department_id=d.id) AS assets FROM departments d ORDER BY d.name"),
+            "categories": rows(c, "SELECT c.*,(SELECT COUNT(*) FROM assets a WHERE a.category_id=c.id) AS assets FROM categories c ORDER BY c.id"),
+            "statuses": STATUSES, "counts": {"assets": c.execute("SELECT COUNT(*) FROM assets").fetchone()[0],
+            "users": c.execute("SELECT COUNT(*) FROM employees").fetchone()[0]}}
+
+def dashboard(c):
+    s = lambda sql: c.execute(sql).fetchone()[0]
+    out = {"assets": s("SELECT COUNT(*) FROM assets"), "assigned": s("SELECT COUNT(*) FROM assets WHERE employee_id IS NOT NULL"),
+           "in_stock": s("SELECT COUNT(*) FROM assets WHERE status='In Stock'"), "repair": s("SELECT COUNT(*) FROM assets WHERE status='Repair'"),
+           "users": s("SELECT COUNT(*) FROM employees"), "departments": s("SELECT COUNT(*) FROM departments")}
+    out["by_category"] = rows(c, "SELECT c.name,c.icon,COUNT(a.id) n,SUM(a.employee_id IS NOT NULL) assigned FROM categories c LEFT JOIN assets a ON a.category_id=c.id GROUP BY c.id HAVING n>0 ORDER BY n DESC")
+    out["by_status"] = rows(c, "SELECT status name,COUNT(*) n FROM assets GROUP BY status ORDER BY n DESC")
+    out["by_department"] = rows(c, "SELECT COALESCE(d.name,'No department') name,COUNT(a.id) n FROM assets a JOIN employees e ON e.id=a.employee_id LEFT JOIN departments d ON d.id=e.department_id GROUP BY d.id ORDER BY n DESC LIMIT 8")
+    soon = (datetime.date.today() + datetime.timedelta(days=60)).isoformat()
+    out["alerts"] = {
+        "duplicate_macs": rows(c, "SELECT lower(mac) mac,GROUP_CONCAT(tag,', ') tags FROM assets WHERE mac<>'' GROUP BY lower(mac) HAVING COUNT(*)>1"),
+        "warranty": rows(c, "SELECT id,tag,model,warranty_until FROM assets WHERE warranty_until<>'' AND warranty_until<=? AND status NOT IN ('Retired','Lost') ORDER BY warranty_until LIMIT 20", (soon,)),
+        "inactive_holders": rows(c, "SELECT e.id,e.name,COUNT(a.id) n FROM employees e JOIN assets a ON a.employee_id=e.id WHERE e.status='Inactive' GROUP BY e.id"),
+        "no_devices": s("SELECT COUNT(*) FROM employees e WHERE e.status='Active' AND NOT EXISTS (SELECT 1 FROM assets a WHERE a.employee_id=e.id)")}
+    out["recent"] = rows(c, "SELECT * FROM log ORDER BY id DESC LIMIT 8")
+    return out
+
+def issuance(c, q):
+    g = lambda k: (q.get(k) or [""])[0]
+    sql, a = EMP_SQL + " WHERE 1=1", []
+    if g("department"): sql += " AND d.name=?"; a.append(g("department"))
+    emps = rows(c, sql + " ORDER BY d.name, e.name", a)
+    by = {}
+    for x in rows(c, ASSET_SQL + " WHERE a.employee_id IS NOT NULL ORDER BY a.tag"): by.setdefault(x["employee_id"], []).append(x)
+    out = []
+    for e in emps:
+        items = by.get(e["id"], [])
+        mains = [x for x in items if x["category"] in COMPUTING] or [None]
+        rest = [x for x in items if x["category"] not in COMPUTING]
+        txt = lambda cats: " / ".join(f"{x['model']}" if x["model"] else x["category"] for x in rest if x["category"] in cats)
+        yn = lambda cat: "Yes" if any(x["category"] == cat for x in rest) else "No"
+        for i, m in enumerate(mains):
+            first = i == 0
+            out.append({"employee_id": e["id"], "emp_code": e["emp_code"], "name": e["name"], "designation": e["designation"],
+                "department": e["department"] or "No department", "location": e["location"], "emp_status": e["status"],
+                "asset_id": m["id"] if m else None, "tag": m["tag"] if m else "", "device": m["category"] if m else "",
+                "model": m["model"] if m else "", "mac": m["mac"] if m else "", "cpu": m["cpu"] if m else "",
+                "ram_storage": m["ram_storage"] if m else "", "display": m["display"] if m else "",
+                "kb_mouse": txt(("Keyboard", "Mouse")) if first else "", "mousepad": yn("Mousepad") if first else "",
+                "headphones": yn("Headphones") if first else "", "mobile": yn("Mobile") if first else "",
+                "usb_hdd": txt(("USB/HDD",)) if first else "", "status": (m["status"] if m else ("No device" if not items else e["status"])),
+                "ownership": m["ownership"] if m else ""})
+    ql = g("q").lower().split()
+    if ql: out = [r for r in out if all(any(w in str(v).lower() for v in r.values()) for w in ql)]
+    if g("device"): out = [r for r in out if r["device"] == g("device")]
+    if g("status"): out = [r for r in out if r["status"] == g("status")]
+    return out
+
+def search(c, text):
+    w = f"%{text}%"
+    return {"assets": rows(c, ASSET_SQL + " WHERE a.tag LIKE ? OR a.model LIKE ? OR a.serial LIKE ? OR a.mac LIKE ? OR e.name LIKE ? ORDER BY a.tag LIMIT 6", (w,) * 5),
+            "users": rows(c, EMP_SQL + " WHERE e.name LIKE ? OR e.emp_code LIKE ? OR e.designation LIKE ? ORDER BY e.name LIMIT 6", (w,) * 3),
+            "departments": rows(c, "SELECT * FROM departments WHERE name LIKE ? LIMIT 4", (w,))}
+
+# ---------------------------------------------------------------- Excel
+def _norm_type(t):
+    l = t.lower()
+    if "mac" in l: return "Mac", "Company"
+    if "laptop" in l: return "Laptop", ("Personal" if "personal" in l else "Company")
+    if "desktop" in l: return "Desktop", "Company"
+    return (t.strip().title() or "Other"), "Company"
+
+def import_xlsx(c, raw):
+    import openpyxl
+    wb = openpyxl.load_workbook(io.BytesIO(raw), data_only=True)
+    cats = {r["name"]: r["id"] for r in rows(c, "SELECT id,name FROM categories")}
+    def cat_id(n):
+        if n not in cats: cats[n] = c.execute("INSERT INTO categories(name,prefix,icon) VALUES (?,?,?)", (n, re.sub(r"[^A-Z0-9]", "", n.upper())[:3] or "OTH", "box")).lastrowid
+        return cats[n]
+    names = {"device provided": "device", "mac address": "mac", "model": "model", "cpu": "cpu", "storage + memory": "ram",
+             "display": "display", "mouse keyboard": "kbm", "mousepad": "pad", "headphones": "hp", "mobile": "mob", "usb/hdd": "usb", "status": "status"}
+    stats = {"users": 0, "assets": 0, "skipped": 0, "duplicates": 0}
+    depts = {r["name"].lower(): r["id"] for r in rows(c, "SELECT id,name FROM departments")}
+    emps = {(r["emp_code"], r["name"].lower()): r["id"] for r in rows(c, "SELECT id,emp_code,name FROM employees")}
+    macs = {r[0] for r in c.execute("SELECT lower(mac) FROM assets WHERE mac<>''")}
+    def add_asset(cat, emp, model="", status="Assigned", own="Company", **kw):
+        cid = cat_id(cat)
+        c.execute("""INSERT INTO assets(tag,category_id,model,mac,cpu,ram_storage,display,status,ownership,employee_id,assigned_date,created)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", (next_tag(c, cid), cid, model, kw.get("mac", ""), kw.get("cpu", ""), kw.get("ram", ""), kw.get("display", ""),
+           status, own, emp, today(), now())); stats["assets"] += 1
+    for ws in wb.worksheets:
+        cmap, dept = None, ""
+        loc = re.sub(r"(?i)\s*devices$", "", ws.title).strip()
+        for row in ws.iter_rows(values_only=True):
+            cells = [clean(v) for v in row]
+            if cmap is None:
+                if cells and cells[0].lower() == "department" and any("device" in x.lower() for x in cells):
+                    cmap = {names[x.lower()]: i for i, x in enumerate(cells) if x.lower() in names}
+                continue
+            if not any(cells): continue
+            if cells[0] and not any(cells[1:]):
+                dept = cells[0]
+                if dept.lower() not in depts: depts[dept.lower()] = c.execute("INSERT INTO departments(name) VALUES (?)", (dept,)).lastrowid
+                continue
+            g = lambda k: (lambda v: "" if v in ("-", "—") else v)(cells[cmap[k]] if k in cmap and cmap[k] < len(cells) else "")
+            dev, name = g("device"), cells[1] if len(cells) > 1 else ""
+            if not dev or not name or dev.lower().startswith(("total", "head office")): stats["skipped"] += 1; continue
+            inactive = g("status").lower() == "inactive"
+            key = (cells[0], name.lower())
+            if key not in emps:
+                emps[key] = c.execute("INSERT INTO employees(emp_code,name,designation,department_id,location,status,created) VALUES (?,?,?,?,?,?,?)",
+                    (cells[0], name, cells[2], depts.get(dept.lower()), loc, "Inactive" if inactive else "Active", now())).lastrowid
+                stats["users"] += 1
+            elif inactive: c.execute("UPDATE employees SET status='Inactive' WHERE id=?", (emps[key],))
+            eid = emps[key]; st = "Inactive" if inactive else "Assigned"
+            cat, own = _norm_type(dev); mac = g("mac").lower()
+            if mac and mac in macs: stats["duplicates"] += 1; mac = ""
+            elif mac: macs.add(mac)
+            add_asset(cat, eid, g("model"), st, own, mac=mac, cpu=g("cpu"), ram=g("ram"), display=g("display") if g("display").lower() != "no" else "")
+            for part in re.split(r"\s*(?:/|\+|,|&)\s*", g("kbm")):
+                pl = part.lower()
+                if not part or pl in ("no", "none", "n/a") or "personal" in pl: continue
+                k = "Keyboard" if "keyboard" in pl else "Mouse" if "mouse" in pl else None
+                if k: add_asset(k, eid, part, st)
+            for k, key2 in (("Mousepad", "pad"), ("Headphones", "hp"), ("Mobile", "mob")):
+                if g(key2).lower() in ("yes", "y"): add_asset(k, eid, "", st)
+            u = g("usb")
+            if u and u.lower() not in ("no", "none", "n/a"): add_asset("USB/HDD", eid, u, st)
+    log(c, "Import", f"Excel import: {stats['users']} users, {stats['assets']} assets")
+    return stats
+
+def export_xlsx(c, kind, q):
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
+    wb = openpyxl.Workbook(); ws = wb.active
+    if kind == "assets":
+        ws.title = "Assets"; data = list_assets(c, q)
+        cols = [("tag", "Asset Tag"), ("category", "Category"), ("model", "Model"), ("serial", "Serial"), ("mac", "MAC"), ("cpu", "CPU"),
+                ("ram_storage", "Storage + Memory"), ("display", "Display"), ("status", "Status"), ("ownership", "Ownership"), ("employee_name", "Assigned To"),
+                ("department", "Department"), ("assigned_date", "Issued On"), ("purchase_date", "Purchased"), ("warranty_until", "Warranty Until"), ("notes", "Notes")]
+    elif kind == "users":
+        ws.title = "Users"; data = rows(c, EMP_SQL + " ORDER BY d.name,e.name")
+        cols = [("emp_code", "Emp ID"), ("name", "Name"), ("designation", "Designation"), ("department", "Department"), ("location", "Location"),
+                ("email", "Email"), ("phone", "Phone"), ("status", "Status"), ("asset_count", "Assets")]
+    else:
+        ws.title = "Issuance Master"; data = issuance(c, q)
+        cols = [("emp_code", "Emp ID"), ("name", "Name"), ("designation", "Designation"), ("department", "Department"), ("device", "Device provided"),
+                ("tag", "Asset Tag"), ("mac", "MAC Address"), ("model", "Model"), ("cpu", "CPU"), ("ram_storage", "Storage + Memory"), ("display", "Display"),
+                ("kb_mouse", "Mouse / Keyboard"), ("mousepad", "Mousepad"), ("headphones", "Headphones"), ("mobile", "Mobile"), ("usb_hdd", "USB/HDD"), ("status", "Status")]
+    ws.append([x[1] for x in cols])
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color="FFFFFF"); cell.fill = PatternFill("solid", fgColor="3B3FD8"); cell.alignment = Alignment(horizontal="center")
+    for r in data: ws.append([r.get(k, "") for k, _ in cols])
+    for i, (k, _) in enumerate(cols, 1):
+        w = max([len(str(r.get(k, ""))) for r in data[:200]] + [len(cols[i-1][1])]); ws.column_dimensions[get_column_letter(i)].width = min(45, w + 3)
+    ws.freeze_panes = "B2"; ws.auto_filter.ref = ws.dimensions
+    b = io.BytesIO(); wb.save(b); return b.getvalue()
+
+def backup_bytes():
+    tmp = os.path.join(tempfile.gettempdir(), f"mi_backup_{os.getpid()}.db")
+    if os.path.exists(tmp): os.remove(tmp)
+    src = conn(); dst = sqlite3.connect(tmp); src.backup(dst); dst.close(); src.close()
+    with open(tmp, "rb") as f: data = f.read()
+    os.remove(tmp); return data
+
+def restore_bytes(raw):
+    if not raw.startswith(b"SQLite format 3"): raise ApiError("That is not a MyInventory backup file")
+    tmp = DB_PATH + ".restore"
+    with open(tmp, "wb") as f: f.write(raw)
+    t = sqlite3.connect(tmp)
+    try: ok = {r[0] for r in t.execute("SELECT name FROM sqlite_master WHERE type='table'")} >= {"assets", "employees", "departments", "categories"}
+    finally: t.close()
+    if not ok: os.remove(tmp); raise ApiError("That is not a MyInventory backup file")
+    shutil.copyfile(DB_PATH, DB_PATH + ".before_restore"); os.replace(tmp, DB_PATH)
+    for ext in ("-wal", "-shm"):
+        if os.path.exists(DB_PATH + ext): os.remove(DB_PATH + ext)
+    init_db()
+
+def reset_all(c):
+    for t in ("log", "assets", "employees", "departments"): c.execute(f"DELETE FROM {t}")
+    log(c, "Reset", "All data cleared")
+
+# ---------------------------------------------------------------- HTTP
+class Handler(BaseHTTPRequestHandler):
+    token = ""; last_ping = time.time(); pinged = False; bye_at = None
+    protocol_version = "HTTP/1.1"
+    def log_message(self, *a): pass
+
+    def _send(self, code, body, ctype="application/json", extra=None):
+        if isinstance(body, (dict, list)): body = json.dumps(body).encode()
+        elif isinstance(body, str): body = body.encode()
+        self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items(): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(body)
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length") or 0); return self.rfile.read(n) if n else b""
+
+    def do_GET(self): self._route("GET")
+    def do_POST(self): self._route("POST")
+    def do_PUT(self): self._route("PUT")
+    def do_DELETE(self): self._route("DELETE")
+
+    def _route(self, method):
+        u = urlparse(self.path); path, q = u.path, parse_qs(u.query)
+        try:
+            if method == "GET" and not path.startswith("/api/"):
+                return self._static(path)
+            if self.headers.get("X-Token") != Handler.token and q.get("t", [""])[0] != Handler.token:
+                return self._send(403, {"error": "Forbidden"})
+            Handler.last_ping = time.time()
+            if path == "/api/ping": Handler.pinged = True; Handler.bye_at = None; return self._send(200, {"ok": True})
+            if path == "/api/bye": Handler.bye_at = time.time() + 5; return self._send(200, {"ok": True})
+            raw = self._body() if method in ("POST", "PUT") else b""
+            body = {}
+            if raw and raw[:1] in (b"{", b"[") and "json" in (self.headers.get("Content-Type") or ""): body = json.loads(raw)
+            c = conn()
+            try:
+                res = self._api(c, method, path, q, body, raw)
+                try: c.commit()
+                except sqlite3.ProgrammingError: pass
+            except Exception:
+                try: c.rollback()
+                except sqlite3.ProgrammingError: pass
+                raise
+            finally: c.close()
+            if isinstance(res, tuple): return self._send(200, res[0], res[1], res[2])
+            self._send(200, res if res is not None else {"ok": True})
+        except ApiError as e: self._send(e.code, {"error": str(e)})
+        except sqlite3.IntegrityError as e: self._send(409, {"error": f"Database constraint: {e}"})
+        except Exception as e: self._send(500, {"error": f"{type(e).__name__}: {e}"})
+
+    def _static(self, path):
+        if path in ("/", "/index.html"):
+            html = open(resource("web", "index.html"), encoding="utf-8").read().replace("%%TOKEN%%", Handler.token)
+            return self._send(200, html, "text/html; charset=utf-8")
+        safe = os.path.normpath(path.lstrip("/")).replace("\\", "/")
+        if safe.startswith(("assets/", "web/")) and ".." not in safe:
+            f = resource(*safe.split("/"))
+            if os.path.isfile(f):
+                ct = {"svg": "image/svg+xml", "png": "image/png", "ico": "image/x-icon", "js": "text/javascript", "css": "text/css"}.get(f.rsplit(".", 1)[-1], "application/octet-stream")
+                return self._send(200, open(f, "rb").read(), ct)
+        self._send(404, {"error": "Not found"})
+
+    def _api(self, c, m, path, q, body, raw):
+        p = path[5:].strip("/").split("/")
+        r, i = p[0], (int(p[1]) if len(p) > 1 and p[1].isdigit() else None)
+        sub = p[2] if len(p) > 2 else (p[1] if len(p) > 1 and i is None else "")
+        if r == "bootstrap": return bootstrap(c)
+        if r == "dashboard": return dashboard(c)
+        if r == "issuance": return issuance(c, q)
+        if r == "search": return search(c, (q.get("q") or [""])[0])
+        if r == "log":
+            sql, a = "SELECT * FROM log WHERE 1=1", []
+            if q.get("asset_id"): sql += " AND asset_id=?"; a.append(q["asset_id"][0])
+            if q.get("employee_id"): sql += " AND employee_id=?"; a.append(q["employee_id"][0])
+            return rows(c, sql + " ORDER BY id DESC LIMIT ?", a + [int((q.get("limit") or ["200"])[0])])
+        if r == "assets":
+            if m == "GET" and i is None: return list_assets(c, q)
+            if m == "GET": return one(c, ASSET_SQL + " WHERE a.id=?", (i,)) or (_ for _ in ()).throw(ApiError("Not found", 404))
+            if m == "POST" and i is None: return {"id": save_asset(c, body)}
+            if m == "PUT" and sub == "": return {"id": save_asset(c, body, i)}
+            if m == "POST" and sub == "assign": assign(c, i, int(body.get("employee_id"))); return {"ok": True}
+            if m == "POST" and sub == "return": release(c, i, body.get("status") or "In Stock"); return {"ok": True}
+            if m == "POST" and i is None and False: pass
+            if m == "DELETE":
+                ids = [i] if i else [int(x) for x in (q.get("ids") or [""])[0].split(",") if x]
+                for x in ids:
+                    a = one(c, "SELECT tag FROM assets WHERE id=?", (x,))
+                    if a: c.execute("DELETE FROM assets WHERE id=?", (x,)); log(c, "Asset deleted", a["tag"])
+                return {"deleted": len(ids)}
+        if r == "bulk" and m == "POST":
+            ids = [int(x) for x in body.get("ids", [])]
+            for x in ids:
+                if body.get("action") == "status": c.execute("UPDATE assets SET status=? WHERE id=?", (body["status"], x)); log(c, "Status changed", f"→ {body['status']}", x)
+                elif body.get("action") == "return": release(c, x)
+            return {"ok": True}
+        if r == "employees":
+            if m == "GET" and i is None:
+                sql, a = EMP_SQL + " WHERE 1=1", []
+                if q.get("department"): sql += " AND d.name=?"; a.append(q["department"][0])
+                for w in (q.get("q") or [""])[0].split():
+                    sql += " AND (e.name LIKE ? OR e.emp_code LIKE ? OR e.designation LIKE ? OR d.name LIKE ? OR e.location LIKE ?)"; a += [f"%{w}%"] * 5
+                return rows(c, sql + " ORDER BY e.name", a)
+            if m == "GET": return {**(one(c, EMP_SQL + " WHERE e.id=?", (i,)) or (_ for _ in ()).throw(ApiError("Not found", 404))),
+                                   "assets": rows(c, ASSET_SQL + " WHERE a.employee_id=? ORDER BY c.name,a.tag", (i,))}
+            if m == "POST": return {"id": save_employee(c, body)}
+            if m == "PUT": return {"id": save_employee(c, body, i)}
+            if m == "DELETE": delete_employee(c, i, q); return {"ok": True}
+        if r == "departments":
+            if m == "POST": return {"id": save_department(c, body)}
+            if m == "PUT": return {"id": save_department(c, body, i)}
+            if m == "DELETE": delete_department(c, i, q); return {"ok": True}
+        if r == "categories":
+            if m == "POST": return {"id": save_category(c, body)}
+            if m == "PUT": return {"id": save_category(c, body, i)}
+            if m == "DELETE": delete_category(c, i); return {"ok": True}
+        if r == "import" and m == "POST": return import_xlsx(c, raw)
+        if r == "export": 
+            kind = p[1] if len(p) > 1 else "assets"
+            return (export_xlsx(c, kind, q), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", {})
+        if r == "backup": return (backup_bytes(), "application/octet-stream", {})
+        if r == "restore" and m == "POST": c.close(); restore_bytes(raw); return {"ok": True}
+        if r == "reset" and m == "POST":
+            if body.get("confirm") != "RESET": raise ApiError("Type RESET to confirm")
+            reset_all(c); return {"ok": True}
+        raise ApiError("Unknown endpoint", 404)
+
+def make_server(port=0, token="devtoken"):
+    init_db(); Handler.token = token
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
