@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 APP_NAME = "MyInventory"
-VERSION = "1.1"
+VERSION = "1.2"
 
 def resource(*p):
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS assets(id INTEGER PRIMARY KEY, tag TEXT UNIQUE, categ
   purchase_date TEXT DEFAULT '', warranty_until TEXT DEFAULT '', status TEXT DEFAULT 'In Stock', ownership TEXT DEFAULT 'Company',
   notes TEXT DEFAULT '', employee_id INTEGER REFERENCES employees(id), assigned_date TEXT DEFAULT '', created TEXT);
 CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, ts TEXT, action TEXT, detail TEXT, asset_id INTEGER, employee_id INTEGER);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 CREATE INDEX IF NOT EXISTS ix_assets_emp ON assets(employee_id);
 CREATE INDEX IF NOT EXISTS ix_log_asset ON log(asset_id);
 """
@@ -217,8 +218,22 @@ def delete_category(c, cid):
     if n: raise ApiError(f"{n} asset(s) use the category {cat['name']}. Move or delete them first.", 409)
     c.execute("DELETE FROM categories WHERE id=?", (cid,)); log(c, "Category deleted", cat["name"])
 
+def get_settings(c):
+    out = {}
+    for r in c.execute("SELECT key,value FROM settings"):
+        try: out[r[0]] = json.loads(r[1])
+        except Exception: pass
+    return out
+
+def put_settings(c, body):
+    for k in ("appearance",):
+        if k in body:
+            v = json.dumps(body[k])
+            if len(v) > 8000: raise ApiError("Settings too large")
+            c.execute("INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
+
 def bootstrap(c):
-    return {"version": VERSION, "departments": rows(c, "SELECT d.*,(SELECT COUNT(*) FROM employees e WHERE e.department_id=d.id) AS users,"
+    return {"version": VERSION, "settings": get_settings(c), "departments": rows(c, "SELECT d.*,(SELECT COUNT(*) FROM employees e WHERE e.department_id=d.id) AS users,"
             "(SELECT COUNT(*) FROM assets a JOIN employees e ON e.id=a.employee_id WHERE e.department_id=d.id) AS assets FROM departments d ORDER BY d.name"),
             "categories": rows(c, "SELECT c.*,(SELECT COUNT(*) FROM assets a WHERE a.category_id=c.id) AS assets FROM categories c ORDER BY c.id"),
             "statuses": STATUSES, "counts": {"assets": c.execute("SELECT COUNT(*) FROM assets").fetchone()[0],
@@ -465,6 +480,9 @@ class Handler(BaseHTTPRequestHandler):
         r, i = p[0], (int(p[1]) if len(p) > 1 and p[1].isdigit() else None)
         sub = p[2] if len(p) > 2 else (p[1] if len(p) > 1 and i is None else "")
         if r == "bootstrap": return bootstrap(c)
+        if r == "settings":
+            if m == "PUT": put_settings(c, body); return {"ok": True}
+            return get_settings(c)
         if r == "dashboard": return dashboard(c)
         if r == "issuance": return issuance(c, q)
         if r == "search": return search(c, (q.get("q") or [""])[0])

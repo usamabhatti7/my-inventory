@@ -16,6 +16,7 @@ const P = {
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>', x: '<path d="M18 6L6 18M6 6l12 12"/>', check: '<path d="M5 12l5 5L20 7"/>',
   download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>', upload: '<path d="M12 15V3M7 8l5-5 5 5M4 21h16"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  palette: '<path d="M12 3a9 9 0 100 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.3A3.7 3.7 0 0021 10.7C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/>',
   moon: '<path d="M21 13A9 9 0 1111 3a7 7 0 0010 10z"/>', print: '<path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>', alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>',
   laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 20h20"/>', monitor: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 21h8M12 16v5"/>',
@@ -30,6 +31,8 @@ const P = {
   shield: '<path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>', refresh: '<path d="M21 12a9 9 0 11-3-6.700M21 4v5h-5"/>',
 };
 const ic = (n, s) => `<svg class="i" viewBox="0 0 24 24"${s ? ` style="width:${s}px;height:${s}px"` : ""}>${P[n] || P.box}</svg>`;
+let _lg = 0;
+const logo = (px = 64) => { const i = "d" + (++_lg); return `<svg viewBox="0 0 128 128" width="${px}" height="${px}" style="flex:none"><defs><linearGradient id="lg${i}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--brand)"/><stop offset=".55" style="stop-color:var(--mid)"/><stop offset="1" style="stop-color:var(--brand2)"/></linearGradient><linearGradient id="lt${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e0e7ff"/></linearGradient></defs><rect width="128" height="128" rx="30" fill="url(#lg${i})"/><polygon points="27,46 62,66 62,106 27,86" fill="#fff" fill-opacity=".5"/><polygon points="101,46 66,66 66,106 101,86" fill="#fff" fill-opacity=".78"/><polygon points="64,22 100,43 64,64 28,43" fill="url(#lt${i})"/><circle cx="64" cy="43" r="6.5" style="fill:var(--brand)"/><circle cx="64" cy="43" r="2.6" style="fill:var(--brand2)"/><path d="M77 90l5 5 10-11" fill="none" style="stroke:var(--brand)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>`; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const hue = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 const initials = n => String(n || "?").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("").toUpperCase();
@@ -66,10 +69,10 @@ const AF = { q: "", category: "", status: "", unassigned: false };
 const UF = { q: "", department: "", empty: false };
 const IF = { q: "", department: "", device: "", status: "" };
 let route = "dashboard", sel = new Set(), lastAssets = [];
-const PAGES = { dashboard: ["Dashboard", "dashboard"], issuance: ["Issuance Sheet", "sheet"], assets: ["Assets", "box"], users: ["Users", "users"], departments: ["Departments", "building"], activity: ["Activity", "activity"], settings: ["Settings", "settings"] };
+const PAGES = { dashboard: ["Dashboard", "dashboard"], issuance: ["Issuance Sheet", "sheet"], assets: ["Assets", "box"], users: ["Users", "users"], departments: ["Departments", "building"], activity: ["Activity", "activity"], appearance: ["Appearance", "palette"], settings: ["Settings", "settings"] };
 
 async function loadBoot() {
-  B = await api("GET", "bootstrap"); $("#ver").textContent = B.version;
+  B = await api("GET", "bootstrap"); $("#ver").textContent = B.version; if (!THEME_LOADED) { THEME_LOADED = true; loadTheme(B.settings && B.settings.appearance); }
   $("#nav").innerHTML = Object.entries(PAGES).map(([k, [t, i]]) => `<a data-go="${k}" class="${k === route ? "on" : ""}">${ic(i)}<span class="t">${t}</span>${k === "assets" ? `<span class="cnt">${B.counts.assets}</span>` : k === "users" ? `<span class="cnt">${B.counts.users}</span>` : k === "departments" ? `<span class="cnt">${B.departments.length}</span>` : ""}</a>`).join("");
 }
 async function go(r) {
@@ -224,8 +227,8 @@ const ACT_STYLE = a => /delet/i.test(a) ? ["#ef4444", "trash"] : /Issued|Transfe
 VIEWS.dashboard = async () => {
   const d = await api("GET", "dashboard"), v = $("#view"), h = new Date().getHours();
   const hello = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
-  const stats = [["Total assets", d.assets, "#4f46e5", "box", "assets", () => { AF.status = ""; AF.category = ""; AF.unassigned = false; }], ["Assigned", d.assigned, "#10b981", "check", "assets", () => { AF.status = "Assigned"; }], ["In stock", d.in_stock, "#3b82f6", "box", "assets", () => { AF.status = "In Stock"; }],
-    ["In repair", d.repair, "#f59e0b", "settings", "assets", () => { AF.status = "Repair"; }], ["Users", d.users, "#8b5cf6", "users", "users", () => { }], ["Departments", d.departments, "#06b6d4", "building", "departments", () => { }]];
+  const stats = [["Total assets", d.assets, "var(--brand)", "box", "assets", () => { AF.status = ""; AF.category = ""; AF.unassigned = false; }], ["Assigned", d.assigned, "#10b981", "check", "assets", () => { AF.status = "Assigned"; }], ["In stock", d.in_stock, "#3b82f6", "box", "assets", () => { AF.status = "In Stock"; }],
+    ["In repair", d.repair, "#f59e0b", "settings", "assets", () => { AF.status = "Repair"; }], ["Users", d.users, "var(--mid)", "users", "users", () => { }], ["Departments", d.departments, "var(--brand2)", "building", "departments", () => { }]];
   const colors = { Assigned: "#10b981", "In Stock": "#3b82f6", Repair: "#f59e0b", Inactive: "#9ca3af", Retired: "#6b7280", Lost: "#ef4444" };
   const tot = d.by_status.reduce((s, x) => s + x.n, 0) || 1, R = 64, C = 2 * Math.PI * R; let off = 0;
   const segs = d.by_status.map(s => { const len = C * s.n / tot, o = `<circle cx="85" cy="85" r="${R}" stroke="${colors[s.name] || "#999"}" stroke-dasharray="0 ${C}" data-len="${len}" data-c="${C}" stroke-dashoffset="${-off}"/>`; off += len; return o; }).join("");
@@ -235,7 +238,7 @@ VIEWS.dashboard = async () => {
   al.inactive_holders.slice(0, 4).forEach(u => items.push(["#f59e0b", "users", `${u.name} is inactive`, `Still holds ${u.n} asset(s) — collect & return`, `user:${u.id}`]));
   al.warranty.slice(0, 4).forEach(a => items.push(["#8b5cf6", "shield", `Warranty ${a.warranty_until < new Date().toISOString().slice(0, 10) ? "expired" : "ending"}: ${a.tag}`, `${a.model || ""} · ${a.warranty_until}`, `asset:${a.id}`]));
   if (al.no_devices) items.push(["#3b82f6", "users", `${al.no_devices} active user(s) with no equipment`, "Click to review", "nodev"]);
-  v.innerHTML = (d.assets === 0 ? `<div class="card hero"><img src="/assets/logo.svg" width="64"><div><h2>Welcome to MyInventory</h2><p>Your inventory is empty. Import your existing Excel issuance sheet or start adding devices.</p></div><div class="acts"><button class="btn" data-act="import">${ic("upload")} Import Excel sheet</button><button class="btn" data-act="new-asset">${ic("plus")} Add first asset</button></div></div>`
+  v.innerHTML = (d.assets === 0 ? `<div class="card hero">${logo(64)}<div><h2>Welcome to MyInventory</h2><p>Your inventory is empty. Import your existing Excel issuance sheet or start adding devices.</p></div><div class="acts"><button class="btn" data-act="import">${ic("upload")} Import Excel sheet</button><button class="btn" data-act="new-asset">${ic("plus")} Add first asset</button></div></div>`
     : `<div class="card hero"><div><h2>${hello} 👋</h2><p>${d.assigned} of ${d.assets} assets are issued to ${d.users} users across ${d.departments} departments.</p></div><div class="acts"><button class="btn" data-act="new-asset">${ic("plus")} Add asset</button><button class="btn" data-act="new-user">${ic("userplus")} Add user</button><button class="btn" data-act="export-issuance">${ic("download")} Export sheet</button></div></div>`) +
     `<div class="grid g6">${stats.map((s, i) => `<div class="card stat" data-act="stat" data-i="${i}" style="--c:${s[2]}"><div class="ico">${ic(s[3])}</div><div class="num" data-count="${s[1]}">0</div><div class="lbl">${s[0]}</div></div>`).join("")}</div>
     <div class="grid g2" style="margin-top:16px"><div class="card"><h3>${ic("box")} Assets by category</h3>${d.by_category.map(c => `<div class="bar-row"><div class="nm">${ic(c.icon, 15)} ${esc(c.name)}</div><div class="bar"><i data-w="${100 * c.n / maxC}"></i><i class="b2" data-w="${100 * (c.n - c.assigned) / maxC}"></i></div><div class="v">${c.n}</div></div>`).join("") || '<div class="mute">No data yet</div>'}</div>
@@ -270,7 +273,7 @@ VIEWS.issuance = async (re) => {
   $("#i-dev").onchange = e => { IF.device = e.target.value; draw(); }; $("#i-st").onchange = e => { IF.status = e.target.value; draw(); };
   await draw();
 };
-const emptyState = (t, s) => `<div class="empty"><img src="/assets/logo.svg" alt=""><h3>${t}</h3>${s}</div>`;
+const emptyState = (t, s) => `<div class="empty">${logo(76)}<h3>${t}</h3>${s}</div>`;
 
 VIEWS.assets = async () => {
   const v = $("#view"); const cats = B.categories.filter(c => c.assets > 0);
@@ -333,21 +336,103 @@ VIEWS.activity = async () => {
 VIEWS.settings = async () => {
   const v = $("#view"), dark = document.documentElement.dataset.theme === "dark";
   v.innerHTML = `<div class="grid g2"><div class="card"><h3>${ic("box")} Equipment categories</h3>${B.categories.map(c => `<div class="set-row"><span class="ci">${ic(c.icon)}</span><div class="grow"><b>${esc(c.name)}</b><small>Prefix ${esc(c.prefix)} · ${c.assets} asset(s)</small></div><button class="ibtn" data-act="edit-cat" data-id="${c.id}">${ic("edit")}</button><button class="ibtn del" data-act="del-cat" data-id="${c.id}">${ic("trash")}</button></div>`).join("")}<div style="margin-top:12px"><button class="btn primary sm" data-act="new-cat">${ic("plus")} Add category</button></div></div>
-  <div style="display:grid;gap:16px;align-content:start"><div class="card"><h3>${ic("settings")} Appearance</h3><div class="set-row"><div class="grow"><b>Dark mode</b><small>Easier on the eyes at night</small></div><label class="switch"><input type="checkbox" id="s-dark" ${dark ? "checked" : ""}><i></i></label></div></div>
+  <div style="display:grid;gap:16px;align-content:start"><div class="card"><h3>${ic("palette")} Appearance</h3><div class="set-row"><div class="grow"><b>Colours &amp; theme</b><small>Presets, custom colours, dark mode</small></div><button class="btn sm primary" data-go="appearance">${ic("palette")} Customise</button></div></div>
   <div class="card"><h3>${ic("download")} Import / Export</h3><div class="set-row"><div class="grow"><b>Import Excel sheet</b><small>Reads the Device Issuance Master Sheet layout (adds to existing data)</small></div><button class="btn sm" data-act="import">${ic("upload")} Import</button></div>
   <div class="set-row"><div class="grow"><b>Issuance master sheet</b><small>Excel with one row per user device</small></div><button class="btn sm" data-act="export-issuance">${ic("download")} Excel</button></div>
   <div class="set-row"><div class="grow"><b>All assets</b></div><button class="btn sm" data-act="export-assets">${ic("download")} Excel</button></div><div class="set-row"><div class="grow"><b>All users</b></div><button class="btn sm" data-act="export-users">${ic("download")} Excel</button></div></div>
-  <div class="card"><h3>${ic("shield")} About</h3><div class="about"><img src="/assets/logo.svg" alt=""><div><b style="font-size:17px">MyInventory</b> <span class="badge b-In-Stock">v${B.version}</span><p>Created by <b>Usama Bhatti</b></p><p>by <b>UB Labs</b></p></div></div></div>
+  <div class="card"><h3>${ic("shield")} About</h3><div class="about">${logo(56)}<div><b style="font-size:17px">MyInventory</b> <span class="badge b-In-Stock">v${B.version}</span><p>Created by <b>Usama Bhatti</b></p><p>by <b>UB Labs</b></p></div></div></div>
   <div class="card"><h3>${ic("shield")} Backup & data</h3><div class="set-row"><div class="grow"><b>Backup database</b><small>Download a copy of all your data</small></div><button class="btn sm" data-act="backup">${ic("download")} Backup</button></div>
   <div class="set-row"><div class="grow"><b>Restore from backup</b><small>Replaces everything with the backup file</small></div><button class="btn sm" data-act="restore">${ic("upload")} Restore</button></div>
   <div class="set-row"><div class="grow"><b>Erase all data</b><small>Removes users, departments and assets</small></div><button class="btn sm danger" data-act="reset">${ic("trash")} Erase</button></div></div></div></div>`;
-  $("#s-dark").onchange = e => setTheme(e.target.checked ? "dark" : "light");
+};
+
+
+/* ============ theme engine (v1.2) ============ */
+const DEF_ACC = { brand: "#4f46e5", mid: "#7c3aed", brand2: "#06b6d4", side1: "#15173f", side2: "#0d0f26" };
+const DEF_SURF = { light: { bg: "#f4f5fb", card: "#ffffff", text: "#171a30" }, dark: { bg: "#0c0e1d", card: "#15182f", text: "#e8eaff" } };
+const PRESETS = [
+  { id: "indigo", name: "Indigo", acc: { ...DEF_ACC } },
+  { id: "ocean", name: "Ocean", acc: { brand: "#0284c7", mid: "#2563eb", brand2: "#14b8a6", side1: "#0b2a4a", side2: "#06152a" } },
+  { id: "emerald", name: "Emerald", acc: { brand: "#059669", mid: "#10b981", brand2: "#84cc16", side1: "#0f3a2e", side2: "#071f19" } },
+  { id: "sunset", name: "Sunset", acc: { brand: "#ea580c", mid: "#dc2626", brand2: "#f59e0b", side1: "#3a1d12", side2: "#1c0e0a" } },
+  { id: "rose", name: "Rose", acc: { brand: "#db2777", mid: "#c026d3", brand2: "#fb7185", side1: "#3b1030", side2: "#1d0818" } },
+  { id: "midnight", name: "Midnight", acc: { brand: "#8b5cf6", mid: "#6366f1", brand2: "#22d3ee", side1: "#0b1026", side2: "#05070f" } },
+  { id: "graphite", name: "Graphite", acc: { brand: "#475569", mid: "#334155", brand2: "#0ea5e9", side1: "#1f2937", side2: "#0b1220" } },
+  { id: "snow", name: "Snow", acc: { brand: "#4f46e5", mid: "#6366f1", brand2: "#06b6d4", side1: "#ffffff", side2: "#eceffb" } },
+];
+const defaultTH = () => ({ mode: "auto", preset: "indigo", acc: { ...DEF_ACC }, surf: { light: {}, dark: {} }, radius: 14, anim: true });
+let TH = defaultTH(), THEME_LOADED = false;
+const HEX = /^#[0-9a-fA-F]{6}$/;
+const lum = h => { const [r, g, b] = [1, 3, 5].map(i => { let v = parseInt(h.substr(i, 2), 16) / 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * r + .7152 * g + .0722 * b; };
+const effMode = () => TH.mode === "auto" ? (matchMedia("(prefers-color-scheme:dark)").matches ? "dark" : "light") : TH.mode;
+function loadTheme(a) {
+  TH = defaultTH();
+  if (a && typeof a === "object") {
+    if (["light", "dark", "auto"].includes(a.mode)) TH.mode = a.mode;
+    TH.preset = typeof a.preset === "string" ? a.preset : "custom";
+    for (const k in DEF_ACC) if (a.acc && HEX.test(a.acc[k])) TH.acc[k] = a.acc[k];
+    for (const m of ["light", "dark"]) for (const k of ["bg", "card", "text"]) if (a.surf && a.surf[m] && HEX.test(a.surf[m][k])) TH.surf[m][k] = a.surf[m][k];
+    if (+a.radius >= 4 && +a.radius <= 28) TH.radius = +a.radius;
+    TH.anim = a.anim !== false;
+  }
+  applyTheme(false);
+}
+function applyTheme(animate) {
+  const root = document.documentElement, st = root.style;
+  if (animate) { root.classList.add("theme-anim"); clearTimeout(applyTheme.t); applyTheme.t = setTimeout(() => root.classList.remove("theme-anim"), 650); }
+  const m = effMode(); root.dataset.theme = m;
+  for (const k in DEF_ACC) st.setProperty("--" + k, TH.acc[k]);
+  const sf = TH.surf[m] || {}; for (const k of ["bg", "card", "text"]) sf[k] ? st.setProperty("--" + k, sf[k]) : st.removeProperty("--" + k);
+  st.setProperty("--r", TH.radius + "px");
+  st.setProperty("--on-brand", (lum(TH.acc.brand) + lum(TH.acc.mid) + lum(TH.acc.brand2)) / 3 > .45 ? "#111827" : "#ffffff");
+  const light = (lum(TH.acc.side1) + lum(TH.acc.side2)) / 2 > .45;
+  st.setProperty("--side-fg", light ? "#2b2f55" : "#c9cdf5"); st.setProperty("--side-hi", light ? "#0f1230" : "#ffffff");
+  root.classList.toggle("no-anim", !TH.anim);
+  const b = $("#themebtn"); if (b) b.innerHTML = ic(m === "dark" ? "sun" : "moon");
+}
+const saveTheme = debounce(() => api("PUT", "settings", { appearance: TH }).catch(() => toast("Could not save theme", "err")), 350);
+matchMedia("(prefers-color-scheme:dark)").addEventListener("change", () => { if (TH.mode === "auto") applyTheme(true); });
+
+VIEWS.appearance = async () => {
+  const v = $("#view"), m = effMode(), cur = (g, k) => g === "acc" ? TH.acc[k] : (TH.surf[m][k] || DEF_SURF[m][k]);
+  const row = (g, k, label, sub) => `<div class="crow"><div><b>${label}</b><small>${sub}</small></div><input type="color" data-g="${g}" data-k="${k}" value="${cur(g, k)}"><input type="text" data-hex="${g}.${k}" value="${cur(g, k)}" maxlength="7" spellcheck="false"></div>`;
+  const miniP = p => `<div class="mini" style="--pg:${m === "dark" ? "#14172e" : "#f4f5fb"}"><i style="background:linear-gradient(185deg,${p.acc.side1},${p.acc.side2})"></i><div><b style="width:80%;background:linear-gradient(90deg,${p.acc.brand},${p.acc.mid},${p.acc.brand2})"></b><b style="width:55%;background:${p.acc.brand};opacity:.55"></b><b style="width:68%;background:${p.acc.brand2};opacity:.4"></b></div></div>`;
+  v.innerHTML = `<div class="grid g2">
+  <div class="card"><h3>${ic("palette")} Colour themes</h3>
+    <div class="sub-h" style="margin-top:0">Mode</div>
+    <div class="seg" id="mode-seg">${[["light", "sun", "Light"], ["dark", "moon", "Dark"], ["auto", "settings", "Match Windows"]].map(([k, i, l]) => `<button data-mode="${k}" class="${TH.mode === k ? "on" : ""}">${ic(i, 16)} ${l}</button>`).join("")}</div>
+    <div class="sub-h">Presets</div>
+    <div class="presets">${PRESETS.map((p, i) => `<button class="preset ${TH.preset === p.id ? "on" : ""}" data-preset="${p.id}" style="--i:${i}">${miniP(p)}<span>${p.name}</span></button>`).join("")}</div>
+    <div class="sub-h">Live preview</div>
+    <div class="sample"><button class="btn primary">${ic("plus")} Primary</button><button class="btn">Secondary</button><span class="chip on">Chip</span><span class="badge b-Assigned">Assigned</span><span class="tag">LAP-0001</span><div class="bar" style="width:140px"><i style="width:70%"></i></div></div>
+  </div>
+  <div class="card"><h3>${ic("settings")} Fine-tune every colour</h3>
+    <div class="sub-h" style="margin-top:0">Accent colours</div>
+    ${row("acc", "brand", "Primary", "Buttons, links, highlights")}${row("acc", "mid", "Gradient middle", "Blends primary into highlight")}${row("acc", "brand2", "Highlight", "Gradient end, charts, accents")}
+    <div class="sub-h">Sidebar</div>
+    ${row("acc", "side1", "Sidebar top", "Gradient start")}${row("acc", "side2", "Sidebar bottom", "Gradient end")}
+    <div class="sub-h">Surfaces <span style="text-transform:none;letter-spacing:0;font-weight:500">(${m} mode)</span></div>
+    ${row("surf", "bg", "Page background", "Behind the cards")}${row("surf", "card", "Cards &amp; panels", "Tables, dialogs, forms")}${row("surf", "text", "Text", "Main text colour")}
+    <div class="sub-h">Style</div>
+    <div class="crow"><div><b>Corner roundness</b><small>Buttons, cards, dialogs</small></div><input type="range" id="th-r" min="4" max="28" value="${TH.radius}"><span id="th-rv" class="mute">${TH.radius}px</span></div>
+    <div class="crow"><div><b>Animations</b><small>Turn off for a calmer, faster feel</small></div><label class="switch"><input type="checkbox" id="th-anim" ${TH.anim ? "checked" : ""}><i></i></label><span></span></div>
+    <div style="margin-top:14px"><button class="btn danger sm" id="th-reset">${ic("refresh")} Reset to default theme</button></div>
+  </div></div>`;
+  const touch = anim => { TH.preset = "custom"; $$(".preset").forEach(x => x.classList.remove("on")); applyTheme(anim); saveTheme(); };
+  const setCol = (g, k, val) => { if (g === "acc") TH.acc[k] = val; else TH.surf[m][k] = val; touch(false); };
+  $$("#mode-seg button").forEach(b => b.onclick = () => { TH.mode = b.dataset.mode; applyTheme(true); saveTheme(); VIEWS.appearance(); });
+  $$(".preset").forEach(b => b.onclick = () => { const p = PRESETS.find(x => x.id === b.dataset.preset); TH.preset = p.id; TH.acc = { ...p.acc }; applyTheme(true); saveTheme(); $$(".preset").forEach(x => x.classList.toggle("on", x === b)); $$("input[type=color]").forEach(i => { if (i.dataset.g === "acc") { i.value = TH.acc[i.dataset.k]; $(`[data-hex="acc.${i.dataset.k}"]`).value = TH.acc[i.dataset.k]; } }); });
+  $$("input[type=color]").forEach(i => i.oninput = () => { $(`[data-hex="${i.dataset.g}.${i.dataset.k}"]`).value = i.value; setCol(i.dataset.g, i.dataset.k, i.value); });
+  $$("input[data-hex]").forEach(i => i.onchange = () => { let val = i.value.trim(); if (!val.startsWith("#")) val = "#" + val; const [g, k] = i.dataset.hex.split("."); if (!HEX.test(val)) { i.value = cur(g, k); return toast("Use a colour like #4f46e5", "err"); } i.value = val; $(`input[type=color][data-g="${g}"][data-k="${k}"]`).value = val; setCol(g, k, val); });
+  $("#th-r").oninput = e => { TH.radius = +e.target.value; $("#th-rv").textContent = TH.radius + "px"; applyTheme(false); saveTheme(); };
+  $("#th-anim").onchange = e => { TH.anim = e.target.checked; applyTheme(false); saveTheme(); };
+  $("#th-reset").onclick = () => { TH = defaultTH(); applyTheme(true); saveTheme(); VIEWS.appearance(); toast("Theme reset to default"); };
 };
 
 /* ============ actions ============ */
 const A = {
   closemodal: closeModal, closedrawer: closeDrawer, closepalette: () => $("#palette-wrap").classList.remove("open"),
-  palette: openPalette, theme: () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"),
+  palette: openPalette, theme: () => { TH.mode = effMode() === "dark" ? "light" : "dark"; applyTheme(true); saveTheme(); if (route === "appearance") VIEWS.appearance(); },
   newmenu: () => $("#newmenu").classList.toggle("open"),
   "new-asset": () => assetForm(), "new-user": () => userForm(), "new-dept": () => deptForm(), "new-cat": () => catForm(),
   "open-asset": (el) => openAsset(+el.dataset.id), "open-user": (el) => { openUser(+el.dataset.id); },
@@ -376,7 +461,6 @@ document.addEventListener("click", async e => {
   if (!el || e.target.closest("[data-stop]") && el.tagName === "TR") return;
   const f = A[el.dataset.act]; if (f) { try { await f(el, e); } catch (er) { toast(er.message, "err"); } }
 });
-function setTheme(t) { document.documentElement.dataset.theme = t; try { localStorage.setItem("mi-theme", t); } catch { } $("#themebtn").innerHTML = ic(t === "dark" ? "sun" : "moon"); const s = $("#s-dark"); if (s) s.checked = t === "dark"; }
 
 /* import / restore */
 $("#file-import").onchange = async e => {
@@ -415,7 +499,7 @@ document.addEventListener("keydown", e => {
 /* ============ boot ============ */
 (async function init() {
   $$(".i-plus").forEach(e => e.innerHTML = ic("plus")); $("#ic-search").innerHTML = ic("search");
-  let t = "light"; try { t = localStorage.getItem("mi-theme") || (matchMedia("(prefers-color-scheme:dark)").matches ? "dark" : "light"); } catch { } setTheme(t);
+  applyTheme(false);
   $("#newmenu").innerHTML = [["new-asset", "box", "New asset"], ["new-user", "userplus", "New user"], ["new-dept", "building", "New department"], ["import", "upload", "Import Excel…"]].map(([a, i, l]) => `<button data-act="${a}">${ic(i)} ${l}</button>`).join("");
   route = (location.hash || "#dashboard").slice(1); if (!PAGES[route]) route = "dashboard";
   try { await loadBoot(); await go(route); } catch (e) { document.body.insertAdjacentHTML("beforeend", `<pre style="position:fixed;z-index:200;top:0;background:#fff;color:#b00;padding:20px">${esc(e.stack || e.message)}</pre>`); }
