@@ -251,3 +251,16 @@ th.sortable:hover .sort-ind{opacity:.8}th.sorted .sort-ind{opacity:1}
 .gh:hover{transform:rotate(360deg) scale(1.2);color:var(--side-hi);background:color-mix(in srgb,var(--side-fg) 18%,transparent)}
 .gh-link{display:inline-flex;gap:7px;align-items:center;color:var(--brand);text-decoration:none;font-weight:600;transition:transform .2s var(--ease)}
 .gh-link svg{width:16px;height:16px;fill:currentColor}.gh-link:hover{transform:translateX(3px);text-decoration:underline}
+
+/* v1.4 searchable dropdown */
+.combo{position:relative}
+.combo .combo-in{width:100%;padding-right:36px;cursor:text}
+.combo .combo-ch{position:absolute;right:11px;top:50%;margin-top:-8px;width:16px;height:16px;color:var(--muted);transform:rotate(180deg);transition:transform .25s var(--ease),color .2s;cursor:pointer}
+.combo.open .combo-ch{transform:rotate(0);color:var(--brand)}
+#combo-pop{position:fixed;z-index:95;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-lg);overflow:auto;padding:0 6px 6px;opacity:0;visibility:hidden;transform:translateY(-6px) scale(.98);transition:opacity .16s,transform .2s var(--ease),visibility .16s}
+#combo-pop.open{opacity:1;visibility:visible;transform:none}
+.co{padding:8px 10px;border-radius:8px;cursor:pointer;color:var(--text);font-weight:450;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13.5px}
+.co.act{background:color-mix(in srgb,var(--brand) 13%,transparent);color:var(--brand)}
+.co.sel::after{content:"✓";float:right;color:var(--brand);font-weight:700}
+.co-count{position:sticky;top:0;z-index:1;padding:8px 10px 6px;font-size:11px;color:var(--muted);background:var(--card);text-transform:uppercase;letter-spacing:.5px;font-weight:700}
+.co-empty{padding:16px;text-align:center;color:var(--muted)}

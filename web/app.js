@@ -110,7 +110,7 @@ async function refresh(keepScroll) { const y = $("#view").scrollTop; await loadB
 
 /* ============ modal / drawer / confirm ============ */
 function openModal(html, small) { const m = $("#modal"); m.className = small ? "sm" : ""; m.innerHTML = html; $("#modal-wrap").classList.add("open"); setTimeout(() => { const f = $("input:not([type=hidden]),select,textarea", m); f && f.focus(); }, 120); }
-function closeModal() { $("#modal-wrap").classList.remove("open"); }
+function closeModal() { if (typeof closeCombo === "function") closeCombo(false); $("#modal-wrap").classList.remove("open"); }
 function openDrawer(html) { $("#drawer").innerHTML = html; $("#drawer-wrap").classList.add("open"); }
 function closeDrawer() { $("#drawer-wrap").classList.remove("open"); }
 function confirmBox({ title, msg, ok = "Confirm", danger }) {
@@ -120,11 +120,17 @@ function confirmBox({ title, msg, ok = "Confirm", danger }) {
     $("#c-yes").focus();
   });
 }
+let _co = 0; const COMBO = {};
 function formHtml(title, sub, fields, vals, okLabel = "Save") {
   const f = fields.map(x => {
     const v = vals[x.k] ?? x.def ?? "", cls = `${x.full ? "full" : ""}`;
     let inp;
-    if (x.type === "select") inp = `<select name="${x.k}">${x.options.map(o => `<option value="${esc(o.v)}" ${String(o.v) === String(v) ? "selected" : ""}>${esc(o.l)}</option>`).join("")}</select>`;
+    if (x.type === "select" && (x.search || x.options.length > 6)) {
+      const id = ++_co; COMBO[id] = x.options;
+      const hasV = vals[x.k] !== undefined && vals[x.k] !== null, blank = x.options.find(o => String(o.v) === "");
+      const o = x.options.find(o => String(o.v) === String(v)) || (!hasV && blank) || null;
+      inp = `<div class="combo" data-cid="${id}"><input type="hidden" name="${x.k}" value="${esc(o ? o.v : "")}"><input type="text" class="combo-in" value="${esc(o ? o.l : "")}" placeholder="Type to search or pick from the list…" autocomplete="off" spellcheck="false">${ic("chevup", 16).replace('class="i"', 'class="i combo-ch"')}</div>`;
+    } else if (x.type === "select") inp = `<select name="${x.k}">${x.options.map(o => `<option value="${esc(o.v)}" ${String(o.v) === String(v) ? "selected" : ""}>${esc(o.l)}</option>`).join("")}</select>`;
     else if (x.type === "textarea") inp = `<textarea name="${x.k}">${esc(v)}</textarea>`;
     else inp = `<input name="${x.k}" type="${x.type || "text"}" value="${esc(v)}" placeholder="${esc(x.ph || "")}" ${x.req ? "required" : ""}>`;
     return `<label class="${cls}"><span class="${x.req ? "req" : ""}">${esc(x.label)}</span>${inp}</label>`;
@@ -132,13 +138,56 @@ function formHtml(title, sub, fields, vals, okLabel = "Save") {
   return `<h2>${esc(title)}</h2><p class="sub">${esc(sub || "")}</p><form class="form" id="mform" autocomplete="off">${f}<div class="modal-foot full" style="grid-column:1/-1"><button type="button" class="btn" data-act="closemodal">Cancel</button><button class="btn primary" type="submit">${esc(okLabel)}</button></div></form>`;
 }
 function openForm(title, sub, fields, vals, onSave, okLabel) {
-  openModal(formHtml(title, sub, fields, vals, okLabel));
+  openModal(formHtml(title, sub, fields, vals, okLabel)); initCombos($("#mform"));
   $("#mform").onsubmit = async e => {
-    e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); const b = $("button.primary", e.target); b.disabled = true;
+    e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
+    const miss = fields.find(f => f.req && !String(d[f.k] ?? "").trim()); if (miss) { toast(`Please choose: ${miss.label}`, "err"); const c = $(`[name="${miss.k}"]`); if (c && c.type === "hidden") c.parentElement.querySelector(".combo-in").focus(); return; }
+    const b = $("button.primary", e.target); b.disabled = true;
     try { await onSave(d); closeModal(); } catch (er) { toast(er.message, "err"); b.disabled = false; }
   };
 }
 const optList = (arr, v = "v", l = "l", blank) => (blank !== undefined ? [{ v: "", l: blank }] : []).concat(arr.map(x => ({ v: x[v], l: x[l] })));
+
+/* ============ searchable dropdowns (v1.4) ============ */
+let CUR = null;
+const pop = document.createElement("div"); pop.id = "combo-pop"; document.body.appendChild(pop);
+function closeCombo(revert = true) {
+  if (!CUR) return; const c = CUR; CUR = null; pop.classList.remove("open"); c.box.classList.remove("open");
+  if (revert) { const o = c.opts.find(o => String(o.v) === String(c.hid.value)); c.inp.value = o ? o.l : ""; }
+}
+function drawCombo(q) {
+  const c = CUR, words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  c.list = c.opts.filter(o => words.every(w => o.l.toLowerCase().includes(w)));
+  const si = c.list.findIndex(o => String(o.v) === String(c.hid.value)); c.act = si >= 0 && !words.length ? si : 0;
+  pop.innerHTML = `<div class="co-count">${c.list.length} of ${c.opts.length}</div>` + (c.list.map((o, i) => `<div class="co${i === c.act ? " act" : ""}${String(o.v) === String(c.hid.value) && o.v !== "" ? " sel" : ""}" data-i="${i}">${esc(o.l)}</div>`).join("") || '<div class="co-empty">No matches</div>');
+  const a = $(".co.act", pop); if (a) a.scrollIntoView({ block: "nearest" });
+}
+function placeCombo() {
+  const c = CUR; if (!c) return; const r = c.inp.getBoundingClientRect(), below = innerHeight - r.bottom - 14, above = r.top - 14, up = below < 200 && above > below, h = Math.max(120, Math.min(300, up ? above : below));
+  Object.assign(pop.style, { left: r.left + "px", width: r.width + "px", maxHeight: h + "px", top: up ? "auto" : r.bottom + 6 + "px", bottom: up ? innerHeight - r.top + 6 + "px" : "auto", transformOrigin: up ? "bottom" : "top" });
+}
+function pickCombo(i) { const c = CUR, o = c.list[i]; if (!o) return; c.hid.value = o.v; c.inp.value = o.l; c.hid.dispatchEvent(new Event("change", { bubbles: true })); closeCombo(false); }
+function initCombos(root) {
+  $$(".combo", root).forEach(box => {
+    const inp = $(".combo-in", box), hid = $("input[type=hidden]", box), opts = COMBO[box.dataset.cid];
+    const open = () => { if (CUR && CUR.box === box) return; closeCombo(); CUR = { box, inp, hid, opts, list: [], act: 0 }; box.classList.add("open"); inp.select(); drawCombo(""); placeCombo(); pop.classList.add("open"); };
+    inp.addEventListener("focus", open); inp.addEventListener("click", open);
+    $(".combo-ch", box).addEventListener("mousedown", e => { e.preventDefault(); CUR && CUR.box === box ? closeCombo() : (inp.focus(), open()); });
+    inp.addEventListener("input", () => { open(); drawCombo(inp.value); });
+    inp.addEventListener("blur", () => closeCombo());
+    inp.addEventListener("keydown", e => {
+      if (!CUR || CUR.box !== box) { if (e.key === "ArrowDown") { open(); e.preventDefault(); } return; }
+      const n = CUR.list.length;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (n) { CUR.act = (CUR.act + (e.key === "ArrowDown" ? 1 : -1) + n) % n; $$(".co", pop).forEach((el, i) => el.classList.toggle("act", i === CUR.act)); const a = $(".co.act", pop); a && a.scrollIntoView({ block: "nearest" }); } }
+      else if (e.key === "Enter") { e.preventDefault(); if (n) pickCombo(CUR.act); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeCombo(); }
+      else if (e.key === "Tab" && n && inp.value.trim() && !opts.some(o => o.l === inp.value)) pickCombo(CUR.act);
+    });
+  });
+}
+pop.addEventListener("mousedown", e => { e.preventDefault(); const el = e.target.closest(".co"); if (el) pickCombo(+el.dataset.i); });
+pop.addEventListener("mousemove", e => { const el = e.target.closest(".co"); if (el && CUR) { CUR.act = +el.dataset.i; $$(".co", pop).forEach(x => x.classList.toggle("act", x === el)); } });
+addEventListener("resize", () => closeCombo()); addEventListener("scroll", e => { if (CUR && !pop.contains(e.target)) closeCombo(); }, true);
 
 /* ============ forms ============ */
 let empCache = [];
@@ -154,7 +203,7 @@ async function assetForm(a = {}, preset = {}) {
     { k: "purchase_date", label: "Purchase date", type: "date" }, { k: "warranty_until", label: "Warranty until", type: "date" },
     { k: "status", label: "Status", type: "select", options: B.statuses.map(s => ({ v: s, l: s })) },
     { k: "ownership", label: "Ownership", type: "select", options: [{ v: "Company", l: "Company" }, { v: "Personal", l: "Personal (BYOD)" }] },
-    { k: "employee_id", label: "Assigned to", type: "select", full: 1, options: [{ v: "", l: "— Not assigned (in stock) —" }].concat(emps.map(e => ({ v: e.id, l: `${e.name}${e.emp_code ? " (" + e.emp_code + ")" : ""} · ${e.department || "No dept"}` }))) },
+    { k: "employee_id", label: "Assigned to", type: "select", search: 1, full: 1, options: [{ v: "", l: "— Not assigned (in stock) —" }].concat(emps.map(e => ({ v: e.id, l: `${e.name}${e.emp_code ? " (" + e.emp_code + ")" : ""} · ${e.department || "No dept"}` }))) },
     { k: "notes", label: "Notes", type: "textarea", full: 1 }];
   const vals = isNew ? { status: "In Stock", ownership: "Company", ...preset } : a;
   openForm(isNew ? "Add asset" : `Edit ${a.tag}`, isNew ? "Register a new device or peripheral." : "Update the details of this asset.", fields, vals, async d => {
@@ -166,7 +215,7 @@ async function assetForm(a = {}, preset = {}) {
 async function userForm(u = {}) {
   const isNew = !u.id;
   const fields = [{ k: "name", label: "Full name", req: 1, full: 1 }, { k: "emp_code", label: "Employee ID" }, { k: "designation", label: "Designation" },
-    { k: "department_id", label: "Department", type: "select", options: optList(B.departments, "id", "name", "— None —") }, { k: "location", label: "Location / Site", ph: "Head office" },
+    { k: "department_id", label: "Department", type: "select", search: 1, options: optList(B.departments, "id", "name", "— None —") }, { k: "location", label: "Location / Site", ph: "Head office" },
     { k: "email", label: "Email", type: "email" }, { k: "phone", label: "Phone" },
     { k: "status", label: "Status", type: "select", options: [{ v: "Active", l: "Active" }, { v: "Inactive", l: "Inactive (left company)" }] }];
   openForm(isNew ? "Add user" : "Edit user", "People who receive IT equipment.", fields, isNew ? { status: "Active", ...u } : u, async d => {
@@ -189,7 +238,7 @@ function catForm(c = {}) {
 async function assignForm(aid) {
   const [a, emps] = [await api("GET", "assets/" + aid), await loadEmps()];
   openForm(`Issue ${a.tag}`, a.employee_name ? `Currently with ${a.employee_name} — this will transfer it.` : "Choose who receives this asset.",
-    [{ k: "employee_id", label: "Issue to", type: "select", full: 1, req: 1, options: emps.filter(e => e.status === "Active").map(e => ({ v: e.id, l: `${e.name}${e.emp_code ? " (" + e.emp_code + ")" : ""} · ${e.department || "No dept"}` })) }], {},
+    [{ k: "employee_id", label: "Issue to", type: "select", search: 1, full: 1, req: 1, options: emps.filter(e => e.status === "Active").map(e => ({ v: e.id, l: `${e.name}${e.emp_code ? " (" + e.emp_code + ")" : ""} · ${e.department || "No dept"}` })) }], {},
     async d => { await api("POST", `assets/${aid}/assign`, { employee_id: +d.employee_id }); toast("Asset issued"); await refresh(true); if ($("#drawer-wrap.open")) openAsset(aid); }, "Issue");
 }
 async function returnAsset(aid, from) {
@@ -208,7 +257,7 @@ async function deleteUser(u) {
 function deleteDept(d) {
   if (!d.users) return confirmBox({ title: "Delete department?", msg: `<b>${esc(d.name)}</b> is empty and will be removed.`, ok: "Delete", danger: 1 }).then(async ok => { if (ok) { await api("DELETE", "departments/" + d.id); toast("Department deleted"); await refresh(true); } });
   const others = B.departments.filter(x => x.id !== d.id);
-  openForm("Delete department", `${d.users} user(s) belong to "${d.name}". Where should they go?`, [{ k: "to", label: "Move users to", type: "select", full: 1, options: [{ v: "none", l: "— No department —" }, ...others.map(o => ({ v: o.id, l: o.name }))] }], {},
+  openForm("Delete department", `${d.users} user(s) belong to "${d.name}". Where should they go?`, [{ k: "to", label: "Move users to", type: "select", search: 1, full: 1, options: [{ v: "none", l: "— No department —" }, ...others.map(o => ({ v: o.id, l: o.name }))] }], {},
     async x => { await api("DELETE", `departments/${d.id}?reassign=${x.to}`); toast("Department deleted"); await refresh(true); }, "Move & delete");
 }
 
@@ -481,7 +530,7 @@ const A = {
   "del-cat": async el => { const c = B.categories.find(x => x.id == el.dataset.id); if (await confirmBox({ title: "Delete category?", msg: `<b>${esc(c.name)}</b> will be removed.`, ok: "Delete", danger: 1 })) { await api("DELETE", "categories/" + c.id); toast("Category deleted"); await refresh(true); } },
   assign: el => assignForm(+el.dataset.id), "ret-asset": el => returnAsset(+el.dataset.id), "ret-user": el => returnAsset(+el.dataset.id, "user"),
   "issue-to": async el => { const u = window._user; const free = await api("GET", "assets?status=In%20Stock&unassigned=1"); if (!free.length) return toast("No assets in stock — add one first", "err");
-    openForm(`Issue to ${u.name}`, `${free.length} item(s) available in stock.`, [{ k: "aid", label: "Asset", type: "select", full: 1, req: 1, options: free.map(a => ({ v: a.id, l: `${a.tag} · ${a.category} · ${a.model || "—"}` })) }], {}, async d => { await api("POST", `assets/${d.aid}/assign`, { employee_id: u.id }); toast("Asset issued"); await refresh(true); openUser(u.id); }, "Issue"); },
+    openForm(`Issue to ${u.name}`, `${free.length} item(s) available in stock.`, [{ k: "aid", label: "Asset", type: "select", search: 1, full: 1, req: 1, options: free.map(a => ({ v: a.id, l: `${a.tag} · ${a.category} · ${a.model || "—"}` })) }], {}, async d => { await api("POST", `assets/${d.aid}/assign`, { employee_id: u.id }); toast("Asset issued"); await refresh(true); openUser(u.id); }, "Issue"); },
   "print-user": () => printUser(window._user), "dept-users": el => { UF.department = el.dataset.name; UF.q = ""; UF.empty = false; go("users"); },
   stat: el => { const s = window._stats[+el.dataset.i]; AF.q = ""; AF.category = ""; AF.status = ""; AF.unassigned = false; s[5](); go(s[4]); },
   alert: async el => { const [t, id] = el.dataset.t.split(":"); if (t === "search") { AF.q = id + (el.dataset.t.split(":").slice(2).map(x => ":" + x).join("")); AF.status = ""; AF.category = ""; go("assets"); } else if (t === "user") openUser(+id); else if (t === "asset") openAsset(+id); else { UF.empty = true; UF.department = ""; UF.q = ""; go("users"); } },

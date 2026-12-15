@@ -1,4 +1,4 @@
-# MyInventory  `v1.3`
+# MyInventory  `v1.4`
 _Created by **Usama Bhatti** · by **UB Labs**_
 
 Modern IT asset management: laptops, desktops, Macs, keyboards, mice, headphones and more — who has what.
@@ -13,7 +13,7 @@ python main.py
 ```
 ## Build the Windows installer
 Install Python 3.9+ and [Inno Setup 6](https://jrsoftware.org/isdl.php), then double-click `build_exe.bat`.
-Output: `dist\MyInventory_Setup_v1.3.exe` (installer: Control Panel entry, Start Menu, desktop shortcut) and `dist\MyInventory.exe` (portable).
+Output: `dist\MyInventory_Setup_v1.4.exe` (installer: Control Panel entry, Start Menu, desktop shortcut) and `dist\MyInventory.exe` (portable).
 See `CHANGELOG.md` for version history.
 
 Data lives in `%APPDATA%\MyInventory\myinventory.db` when installed.

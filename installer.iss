@@ -1,6 +1,6 @@
-; MyInventory installer - built with Inno Setup 6  ->  dist\MyInventory_Setup_v1.3.exe
+; MyInventory installer - built with Inno Setup 6  ->  dist\MyInventory_Setup_v1.4.exe
 #define MyAppName "MyInventory"
-#define MyAppVersion "1.3"
+#define MyAppVersion "1.4"
 #define MyAppPublisher "UB Labs"
 #define MyAppExe "MyInventory.exe"
 

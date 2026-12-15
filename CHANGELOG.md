@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.4
+- **Searchable dropdowns**: asset and user pickers (Issue asset, Issue to, Assigned to), department, category and "move users to" lists now have a type-to-search box with a live "n of N" count, keyboard support (arrows, Enter, Esc) and mouse selection. Long lists open above the field when there is no room below.
+- Required dropdowns now show a clear "Please choose..." message if left empty.
+
 ## v1.3
 - **Sortable tables**: click any column header on Assets, Users and Issuance Sheet to sort ascending, click again for descending (arrow shows direction; numbers and IDs sort naturally, blanks go last). Selection is kept while sorting.
 - Issuance Sheet: new "Group by department" switch - turn it off to sort across the whole sheet.
