@@ -17,6 +17,7 @@ const P = {
   download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>', upload: '<path d="M12 15V3M7 8l5-5 5 5M4 21h16"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   palette: '<path d="M12 3a9 9 0 100 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.3A3.7 3.7 0 0021 10.7C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/>',
+  chevup: '<path d="M6 15l6-6 6 6"/>', updown: '<path d="M8 9l4-4 4 4M8 15l4 4 4-4"/>',
   moon: '<path d="M21 13A9 9 0 1111 3a7 7 0 0010 10z"/>', print: '<path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>', alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>',
   laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 20h20"/>', monitor: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 21h8M12 16v5"/>',
@@ -33,6 +34,8 @@ const P = {
 const ic = (n, s) => `<svg class="i" viewBox="0 0 24 24"${s ? ` style="width:${s}px;height:${s}px"` : ""}>${P[n] || P.box}</svg>`;
 let _lg = 0;
 const logo = (px = 64) => { const i = "d" + (++_lg); return `<svg viewBox="0 0 128 128" width="${px}" height="${px}" style="flex:none"><defs><linearGradient id="lg${i}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--brand)"/><stop offset=".55" style="stop-color:var(--mid)"/><stop offset="1" style="stop-color:var(--brand2)"/></linearGradient><linearGradient id="lt${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e0e7ff"/></linearGradient></defs><rect width="128" height="128" rx="30" fill="url(#lg${i})"/><polygon points="27,46 62,66 62,106 27,86" fill="#fff" fill-opacity=".5"/><polygon points="101,46 66,66 66,106 101,86" fill="#fff" fill-opacity=".78"/><polygon points="64,22 100,43 64,64 28,43" fill="url(#lt${i})"/><circle cx="64" cy="43" r="6.5" style="fill:var(--brand)"/><circle cx="64" cy="43" r="2.6" style="fill:var(--brand2)"/><path d="M77 90l5 5 10-11" fill="none" style="stroke:var(--brand)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>`; };
+const GITHUB = "https://github.com/usamabhatti7";
+const GH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .3a12 12 0 00-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.700-.3-5.500-1.300-5.500-5.900 0-1.300.5-2.400 1.200-3.200-.1-.3-.5-1.500.1-3.200 0 0 1-.3 3.300 1.200a11.500 11.500 0 016 0c2.300-1.500 3.300-1.200 3.300-1.200.7 1.700.2 2.900.1 3.200.8.8 1.200 1.900 1.200 3.200 0 4.600-2.800 5.600-5.500 5.900.4.400.8 1.100.8 2.200v3.300c0 .3.2.7.8.6A12 12 0 0012 .3"/></svg>';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const hue = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 const initials = n => String(n || "?").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("").toUpperCase();
@@ -62,6 +65,27 @@ function countUp(el, to, dur = 900) {
 }
 const catIcon = n => (B.categories.find(c => c.name === n) || {}).icon || "box";
 const debounce = (f, ms = 160) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => f(...a), ms); }; };
+
+/* ============ sorting (v1.3) ============ */
+const SORT = { assets: { k: "tag", d: 1 }, users: { k: "name", d: 1 }, iss: { k: "name", d: 1, group: true } };
+const DATA = { users: [], iss: [] }, RENDER = {};
+const coll = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const G = {
+  assets: { specs: r => [r.cpu, r.ram_storage].join(" ").trim(), employee_name: r => r.employee_name || "" },
+  users: {}, iss: {},
+};
+function sortRows(rows, view, get = {}) {
+  const { k, d } = SORT[view], g = get[k] || (r => r[k]);
+  return [...rows].sort((a, b) => {
+    const x = g(a), y = g(b), ex = x === "" || x == null, ey = y === "" || y == null;
+    if (ex && ey) return 0; if (ex) return 1; if (ey) return -1;      // blanks always last
+    return (typeof x === "number" && typeof y === "number" ? x - y : coll.compare(String(x), String(y))) * d;
+  });
+}
+const th = (view, key, label, attr = "") => {
+  const s = SORT[view], on = s.k === key;
+  return `<th class="sortable${on ? " sorted" : ""}" data-sort="${key}" data-view="${view}" title="Click to sort" ${attr}>${label}<span class="sort-ind${on && s.d < 0 ? " desc" : ""}">${ic(on ? "chevup" : "updown", 14)}</span></th>`;
+};
 
 /* ============ state ============ */
 let B = { departments: [], categories: [], statuses: [], counts: {} };
@@ -256,19 +280,25 @@ VIEWS.issuance = async (re) => {
    <select id="i-dep"><option value="">All departments</option>${B.departments.map(d => `<option ${IF.department === d.name ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select>
    <select id="i-dev"><option value="">All devices</option>${["Desktop", "Laptop", "Mac"].map(x => `<option ${IF.device === x ? "selected" : ""}>${x}</option>`).join("")}</select>
    <select id="i-st"><option value="">All status</option>${[...B.statuses, "No device"].map(x => `<option ${IF.status === x ? "selected" : ""}>${x}</option>`).join("")}</select>
-   <span class="sp"></span><span class="mute" id="i-cnt"></span><button class="btn" data-act="export-issuance">${ic("download")} Export Excel</button></div><div class="card tbl-card"><div class="tbl-scroll" id="i-tbl"></div></div>`;
+   <label class="switch"><input type="checkbox" id="i-grp" ${SORT.iss.group ? "checked" : ""}><i></i> Group by department</label><span class="sp"></span><span class="mute" id="i-cnt"></span><button class="btn" data-act="export-issuance">${ic("download")} Export Excel</button></div><div class="card tbl-card"><div class="tbl-scroll" id="i-tbl"></div></div>`;
   const draw = async () => {
-    const qs = new URLSearchParams(Object.fromEntries(Object.entries(IF).filter(([, x]) => x))); const rows = await api("GET", "issuance?" + qs);
+    const qs = new URLSearchParams(Object.fromEntries(Object.entries(IF).filter(([, x]) => x))); DATA.iss = await api("GET", "issuance?" + qs); renderI();
+  };
+  const renderI = () => {
+    const gr = SORT.iss.group; let rows = DATA.iss;
+    if (gr) { const m = new Map(); rows.forEach(r => { if (!m.has(r.department)) m.set(r.department, []); m.get(r.department).push(r); }); rows = [...m.values()].flatMap(a => sortRows(a, "iss", G.iss)); }
+    else rows = sortRows(rows, "iss", G.iss);
     $("#i-cnt").textContent = rows.length + " rows";
     if (!rows.length) { $("#i-tbl").innerHTML = emptyState("No matching records", "Try different filters, or import your Excel sheet from Settings."); return; }
     let last = null, i = 0, out = "";
     for (const r of rows) {
-      if (r.department !== last) { last = r.department; out += `<tr class="banner"><td colspan="14">${esc(last)}</td></tr>`; }
+      if (gr && r.department !== last) { last = r.department; out += `<tr class="banner"><td colspan="14">${esc(last)}</td></tr>`; }
       const yn = x => x === "Yes" ? '<span class="badge b-Yes">Yes</span>' : '<span class="mute">—</span>';
       out += `<tr data-act="open-user" data-id="${r.employee_id}" style="--i:${i++}"><td class="nw mute">${esc(r.emp_code)}</td><td><div class="who">${avatar(r.name)}<div><b>${esc(r.name)}</b><small>${esc(r.designation)}</small></div></div></td><td><span class="ci">${r.device ? ic(catIcon(r.device)) + esc(r.device) : '<span class="mute">—</span>'}</span>${r.ownership === "Personal" ? ' <small class="mute">(personal)</small>' : ""}</td><td class="nw">${r.tag ? `<span class="tag">${esc(r.tag)}</span>` : ""}</td><td class="wrap">${esc(r.model)}</td><td class="mono nw">${esc(r.mac)}</td><td class="wrap">${esc(r.cpu)}</td><td class="wrap">${esc(r.ram_storage)}</td><td>${esc(r.display)}</td><td class="wrap">${esc(r.kb_mouse)}</td><td>${yn(r.mousepad)}</td><td>${yn(r.headphones)}</td><td>${esc(r.usb_hdd)}</td><td>${badge(r.status)}</td></tr>`;
     }
-    $("#i-tbl").innerHTML = `<table><thead><tr><th>Emp ID</th><th>User</th><th>Device</th><th>Tag</th><th>Model</th><th>MAC</th><th>CPU</th><th>Storage + Memory</th><th>Display</th><th>Keyboard / Mouse</th><th>Pad</th><th>Headset</th><th>USB/HDD</th><th>Status</th></tr></thead><tbody>${out}</tbody></table>`;
+    $("#i-tbl").innerHTML = `<table><thead><tr>${th("iss", "emp_code", "Emp ID")}${th("iss", "name", "User")}${th("iss", "device", "Device")}${th("iss", "tag", "Tag")}${th("iss", "model", "Model")}${th("iss", "mac", "MAC")}${th("iss", "cpu", "CPU")}${th("iss", "ram_storage", "Storage + Memory")}${th("iss", "display", "Display")}${th("iss", "kb_mouse", "Keyboard / Mouse")}${th("iss", "mousepad", "Pad")}${th("iss", "headphones", "Headset")}${th("iss", "usb_hdd", "USB/HDD")}${th("iss", "status", "Status")}</tr></thead><tbody>${out}</tbody></table>`;
   };
+  RENDER.iss = renderI; $("#i-grp").onchange = e => { SORT.iss.group = e.target.checked; renderI(); };
   $("#i-q").oninput = debounce(e => { IF.q = e.target.value; draw(); }); $("#i-dep").onchange = e => { IF.department = e.target.value; draw(); };
   $("#i-dev").onchange = e => { IF.device = e.target.value; draw(); }; $("#i-st").onchange = e => { IF.status = e.target.value; draw(); };
   await draw();
@@ -285,13 +315,16 @@ VIEWS.assets = async () => {
    <div id="a-bulk"></div><div class="card tbl-card"><div class="tbl-scroll" id="a-tbl"></div></div>`;
   const draw = async () => {
     const qs = new URLSearchParams({ q: AF.q, category: AF.category, status: AF.status, unassigned: AF.unassigned ? "1" : "" }); [...qs.keys()].forEach(k => !qs.get(k) && qs.delete(k));
-    const rows = lastAssets = await api("GET", "assets?" + qs); $("#a-cnt").textContent = rows.length + " assets"; sel.clear(); bulk();
+    lastAssets = await api("GET", "assets?" + qs); sel.clear(); bulk(); renderA();
+  };
+  const renderA = () => {
+    const rows = sortRows(lastAssets, "assets", G.assets); $("#a-cnt").textContent = rows.length + " assets";
     if (!rows.length) { $("#a-tbl").innerHTML = emptyState("No assets found", "Adjust the filters or add a new asset."); return; }
-    $("#a-tbl").innerHTML = `<table><thead><tr><th style="width:34px"><input type="checkbox" id="a-all"></th><th>Tag</th><th>Category</th><th>Model</th><th>Specs</th><th>MAC</th><th>Status</th><th>Assigned to</th><th>Warranty</th><th></th></tr></thead><tbody>${rows.map((a, i) => `<tr data-act="open-asset" data-id="${a.id}" style="--i:${i}"><td data-stop><input type="checkbox" class="a-ck" data-id="${a.id}"></td><td><span class="tag">${esc(a.tag)}</span></td><td><span class="ci">${ic(a.icon)}${esc(a.category)}</span></td><td class="wrap">${esc(a.model)}</td><td class="wrap mute">${esc([a.cpu.replace(/Intel\s*\(R\)\s*Core\s*™?\s*/i, ""), a.ram_storage].filter(Boolean).join(" · "))}</td><td class="mono nw">${esc(a.mac)}</td><td>${badge(a.status)}</td><td class="nw">${a.employee_name ? `<div class="who">${avatar(a.employee_name)}<div><b>${esc(a.employee_name)}</b><small>${esc(a.department || "")}</small></div></div>` : '<span class="mute">—</span>'}</td><td class="nw mute">${dateFmt(a.warranty_until)}</td><td class="nw" data-stop><button class="ibtn" title="Edit" data-act="edit-asset" data-id="${a.id}">${ic("edit")}</button><button class="ibtn del" title="Delete" data-act="del-asset" data-id="${a.id}">${ic("trash")}</button></td></tr>`).join("")}</tbody></table>`;
+    $("#a-tbl").innerHTML = `<table><thead><tr><th style="width:34px"><input type="checkbox" id="a-all" ${rows.length && rows.every(r => sel.has(r.id)) ? "checked" : ""}></th>${th("assets", "tag", "Tag")}${th("assets", "category", "Category")}${th("assets", "model", "Model")}${th("assets", "specs", "Specs")}${th("assets", "mac", "MAC")}${th("assets", "status", "Status")}${th("assets", "employee_name", "Assigned to")}${th("assets", "warranty_until", "Warranty")}<th></th></tr></thead><tbody>${rows.map((a, i) => `<tr data-act="open-asset" data-id="${a.id}" style="--i:${i}"><td data-stop><input type="checkbox" class="a-ck" data-id="${a.id}" ${sel.has(a.id) ? "checked" : ""}></td><td><span class="tag">${esc(a.tag)}</span></td><td><span class="ci">${ic(a.icon)}${esc(a.category)}</span></td><td class="wrap">${esc(a.model)}</td><td class="wrap mute">${esc([a.cpu.replace(/Intel\s*\(R\)\s*Core\s*™?\s*/i, ""), a.ram_storage].filter(Boolean).join(" · "))}</td><td class="mono nw">${esc(a.mac)}</td><td>${badge(a.status)}</td><td class="nw">${a.employee_name ? `<div class="who">${avatar(a.employee_name)}<div><b>${esc(a.employee_name)}</b><small>${esc(a.department || "")}</small></div></div>` : '<span class="mute">—</span>'}</td><td class="nw mute">${dateFmt(a.warranty_until)}</td><td class="nw" data-stop><button class="ibtn" title="Edit" data-act="edit-asset" data-id="${a.id}">${ic("edit")}</button><button class="ibtn del" title="Delete" data-act="del-asset" data-id="${a.id}">${ic("trash")}</button></td></tr>`).join("")}</tbody></table>`;
     $("#a-all").onchange = e => { $$(".a-ck").forEach(c => { c.checked = e.target.checked; e.target.checked ? sel.add(+c.dataset.id) : sel.delete(+c.dataset.id); }); bulk(); };
     $$(".a-ck").forEach(c => c.onchange = () => { c.checked ? sel.add(+c.dataset.id) : sel.delete(+c.dataset.id); bulk(); });
   };
-  window._drawAssets = draw;
+  window._drawAssets = draw; RENDER.assets = renderA;
   $("#a-q").oninput = debounce(e => { AF.q = e.target.value; draw(); }); $("#a-st").onchange = e => { AF.status = e.target.value; draw(); };
   $("#a-un").onchange = e => { AF.unassigned = e.target.checked; draw(); };
   $("#a-chips").onclick = e => { const b = e.target.closest(".chip"); if (!b) return; AF.category = b.dataset.cat; $$(".chip").forEach(x => x.classList.toggle("on", x === b)); draw(); };
@@ -311,10 +344,14 @@ VIEWS.users = async () => {
    <button class="btn" data-act="export-users">${ic("download")} Export</button><button class="btn primary" data-act="new-user">${ic("userplus")} Add user</button></div><div class="card tbl-card"><div class="tbl-scroll" id="u-tbl"></div></div>`;
   const draw = async () => {
     const qs = new URLSearchParams({ q: UF.q, department: UF.department }); [...qs.keys()].forEach(k => !qs.get(k) && qs.delete(k));
-    let rows = await api("GET", "employees?" + qs); if (UF.empty) rows = rows.filter(u => !u.asset_count && u.status === "Active"); $("#u-cnt").textContent = rows.length + " users";
-    if (!rows.length) { $("#u-tbl").innerHTML = emptyState("No users found", "Add a user or change the filters."); return; }
-    $("#u-tbl").innerHTML = `<table><thead><tr><th>User</th><th>Emp ID</th><th>Department</th><th>Location</th><th>Equipment</th><th>Status</th><th></th></tr></thead><tbody>${rows.map((u, i) => `<tr data-act="open-user" data-id="${u.id}" style="--i:${i}"><td><div class="who">${avatar(u.name)}<div><b>${esc(u.name)}</b><small>${esc(u.designation)}</small></div></div></td><td class="mute">${esc(u.emp_code)}</td><td>${esc(u.department || "—")}</td><td>${esc(u.location || "—")}</td><td><span class="tag">${u.asset_count} item${u.asset_count === 1 ? "" : "s"}</span></td><td>${badge(u.status)}</td><td class="nw" data-stop><button class="ibtn" title="Edit" data-act="edit-user" data-id="${u.id}">${ic("edit")}</button><button class="ibtn del" title="Delete" data-act="del-user" data-id="${u.id}">${ic("trash")}</button></td></tr>`).join("")}</tbody></table>`;
+    let rows = await api("GET", "employees?" + qs); if (UF.empty) rows = rows.filter(u => !u.asset_count && u.status === "Active"); DATA.users = rows; renderU();
   };
+  const renderU = () => {
+    const rows = sortRows(DATA.users, "users", G.users); $("#u-cnt").textContent = rows.length + " users";
+    if (!rows.length) { $("#u-tbl").innerHTML = emptyState("No users found", "Add a user or change the filters."); return; }
+    $("#u-tbl").innerHTML = `<table><thead><tr>${th("users", "name", "User")}${th("users", "emp_code", "Emp ID")}${th("users", "department", "Department")}${th("users", "location", "Location")}${th("users", "asset_count", "Equipment")}${th("users", "status", "Status")}<th></th></tr></thead><tbody>${rows.map((u, i) => `<tr data-act="open-user" data-id="${u.id}" style="--i:${i}"><td><div class="who">${avatar(u.name)}<div><b>${esc(u.name)}</b><small>${esc(u.designation)}</small></div></div></td><td class="mute">${esc(u.emp_code)}</td><td>${esc(u.department || "—")}</td><td>${esc(u.location || "—")}</td><td><span class="tag">${u.asset_count} item${u.asset_count === 1 ? "" : "s"}</span></td><td>${badge(u.status)}</td><td class="nw" data-stop><button class="ibtn" title="Edit" data-act="edit-user" data-id="${u.id}">${ic("edit")}</button><button class="ibtn del" title="Delete" data-act="del-user" data-id="${u.id}">${ic("trash")}</button></td></tr>`).join("")}</tbody></table>`;
+  };
+  RENDER.users = renderU;
   $("#u-q").oninput = debounce(e => { UF.q = e.target.value; draw(); }); $("#u-dep").onchange = e => { UF.department = e.target.value; draw(); }; $("#u-em").onchange = e => { UF.empty = e.target.checked; draw(); };
   await draw();
 };
@@ -340,7 +377,7 @@ VIEWS.settings = async () => {
   <div class="card"><h3>${ic("download")} Import / Export</h3><div class="set-row"><div class="grow"><b>Import Excel sheet</b><small>Reads the Device Issuance Master Sheet layout (adds to existing data)</small></div><button class="btn sm" data-act="import">${ic("upload")} Import</button></div>
   <div class="set-row"><div class="grow"><b>Issuance master sheet</b><small>Excel with one row per user device</small></div><button class="btn sm" data-act="export-issuance">${ic("download")} Excel</button></div>
   <div class="set-row"><div class="grow"><b>All assets</b></div><button class="btn sm" data-act="export-assets">${ic("download")} Excel</button></div><div class="set-row"><div class="grow"><b>All users</b></div><button class="btn sm" data-act="export-users">${ic("download")} Excel</button></div></div>
-  <div class="card"><h3>${ic("shield")} About</h3><div class="about">${logo(56)}<div><b style="font-size:17px">MyInventory</b> <span class="badge b-In-Stock">v${B.version}</span><p>Created by <b>Usama Bhatti</b></p><p>by <b>UB Labs</b></p></div></div></div>
+  <div class="card"><h3>${ic("shield")} About</h3><div class="about">${logo(56)}<div><b style="font-size:17px">MyInventory</b> <span class="badge b-In-Stock">v${B.version}</span><p>Created by <b>Usama Bhatti</b></p><p>by <b>UB Labs</b></p><p><a class="gh-link" data-act="github" href="${GITHUB}" title="Open on GitHub">${GH_ICON} github.com/usamabhatti7</a></p></div></div></div>
   <div class="card"><h3>${ic("shield")} Backup & data</h3><div class="set-row"><div class="grow"><b>Backup database</b><small>Download a copy of all your data</small></div><button class="btn sm" data-act="backup">${ic("download")} Backup</button></div>
   <div class="set-row"><div class="grow"><b>Restore from backup</b><small>Replaces everything with the backup file</small></div><button class="btn sm" data-act="restore">${ic("upload")} Restore</button></div>
   <div class="set-row"><div class="grow"><b>Erase all data</b><small>Removes users, departments and assets</small></div><button class="btn sm danger" data-act="reset">${ic("trash")} Erase</button></div></div></div></div>`;
@@ -431,6 +468,7 @@ VIEWS.appearance = async () => {
 
 /* ============ actions ============ */
 const A = {
+  github: async (el, e) => { e.preventDefault(); try { await api("POST", "open-github"); } catch { window.open(GITHUB, "_blank", "noopener"); } },
   closemodal: closeModal, closedrawer: closeDrawer, closepalette: () => $("#palette-wrap").classList.remove("open"),
   palette: openPalette, theme: () => { TH.mode = effMode() === "dark" ? "light" : "dark"; applyTheme(true); saveTheme(); if (route === "appearance") VIEWS.appearance(); },
   newmenu: () => $("#newmenu").classList.toggle("open"),
@@ -454,6 +492,8 @@ const A = {
   "bulk-del": async () => { if (await confirmBox({ title: `Delete ${sel.size} assets?`, msg: "This cannot be undone.", ok: "Delete", danger: 1 })) { await api("DELETE", "assets?ids=" + [...sel].join(",")); toast("Deleted"); await refresh(true); } },
 };
 document.addEventListener("click", async e => {
+  const sh = e.target.closest("th[data-sort]");
+  if (sh) { const st = SORT[sh.dataset.view], k = sh.dataset.sort; if (st.k === k) st.d *= -1; else { st.k = k; st.d = 1; } RENDER[sh.dataset.view](); const sc = $(".tbl-scroll"); if (sc) sc.scrollTop = 0; return; }
   if (!e.target.closest(".menu-wrap")) $("#newmenu").classList.remove("open");
   const nav = e.target.closest("[data-go]"); if (nav) { closeDrawer(); return go(nav.dataset.go); }
   const stop = e.target.closest("[data-stop]"); const el = e.target.closest("[data-act]");

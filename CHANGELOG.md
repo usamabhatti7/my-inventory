@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3
+- **Sortable tables**: click any column header on Assets, Users and Issuance Sheet to sort ascending, click again for descending (arrow shows direction; numbers and IDs sort naturally, blanks go last). Selection is kept while sorting.
+- Issuance Sheet: new "Group by department" switch - turn it off to sort across the whole sheet.
+- **GitHub icon** next to the creator's name (sidebar and Settings > About) opens github.com/usamabhatti7 in your default browser.
+
 ## v1.2
 - **New: Appearance section** - 8 colour presets, custom colour pickers for accents, sidebar and surfaces, Light / Dark / Match Windows, corner roundness, animations on/off, live preview, reset. Saved with your data (and included in backups).
 - **Installer rebuilt**: system-wide install that registers in Control Panel > Programs and Features (and Settings > Apps), Start Menu + Uninstall shortcuts, desktop shortcut, in-place upgrades, optional data removal on uninstall. Output is `MyInventory_Setup_v1.2.exe`.

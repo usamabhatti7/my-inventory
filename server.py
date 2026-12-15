@@ -1,10 +1,11 @@
 """MyInventory backend: SQLite + JSON API (stdlib only, plus openpyxl for Excel)."""
-import io, json, os, re, shutil, sqlite3, sys, tempfile, threading, time, datetime
+import io, json, os, re, webbrowser, shutil, sqlite3, sys, tempfile, threading, time, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 APP_NAME = "MyInventory"
-VERSION = "1.2"
+VERSION = "1.3"
+GITHUB_URL = "https://github.com/usamabhatti7"
 
 def resource(*p):
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -483,6 +484,8 @@ class Handler(BaseHTTPRequestHandler):
         if r == "settings":
             if m == "PUT": put_settings(c, body); return {"ok": True}
             return get_settings(c)
+        if r == "open-github" and m == "POST":
+            webbrowser.open(GITHUB_URL); return {"ok": True}
         if r == "dashboard": return dashboard(c)
         if r == "issuance": return issuance(c, q)
         if r == "search": return search(c, (q.get("q") or [""])[0])
