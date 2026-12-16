@@ -1,19 +1,174 @@
-# MyInventory  `v1.4`
-_Created by **Usama Bhatti** · by **UB Labs**_
+<div align="center">
 
-Modern IT asset management: laptops, desktops, Macs, keyboards, mice, headphones and more — who has what.
+<img src="assets/logo.png" alt="MyInventory logo" width="120">
 
-**Modules:** Dashboard · Issuance Sheet · Assets · Users · Departments · Activity log · Appearance (colour themes) · Settings
-(add/edit/delete users, departments and equipment categories; issue, transfer and return assets; print issuance forms; Excel import/export; backup/restore; dark mode; Ctrl+K quick search)
+# MyInventory
 
-## Run from source
-```
+### Modern IT asset management for Windows — know exactly who has what.
+
+Track laptops, desktops, Macs, keyboards, mice, monitors, phones and more.<br>
+Issue, transfer and return equipment, print signed handover forms, and keep your Device Issuance Master Sheet always up to date.
+
+<br>
+
+[![Download for Windows](https://img.shields.io/badge/%E2%AC%87%20%20Download%20for%20Windows-MyInventory%20Setup-4f46e5?style=for-the-badge)](https://github.com/usamabhatti7/my-inventory/releases/latest/download/MyInventory_Setup.exe)
+
+<sub>Windows 10 / 11 · 64-bit · free · works offline · [all releases](https://github.com/usamabhatti7/my-inventory/releases)</sub>
+
+<br>
+
+[![Latest release](https://img.shields.io/github/v/release/usamabhatti7/my-inventory?style=flat-square&color=4f46e5&label=release)](https://github.com/usamabhatti7/my-inventory/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/usamabhatti7/my-inventory/total?style=flat-square&color=7c3aed)](https://github.com/usamabhatti7/my-inventory/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/usamabhatti7/my-inventory/build.yml?style=flat-square&label=build)](https://github.com/usamabhatti7/my-inventory/actions)
+![Platform](https://img.shields.io/badge/platform-Windows-0ea5e9?style=flat-square)
+![Made with](https://img.shields.io/badge/made%20with-Python%20%2B%20SQLite-06b6d4?style=flat-square)
+
+</div>
+
+---
+
+<p align="center">
+  <img src="docs/screenshots/dashboard.png" alt="MyInventory dashboard" width="900">
+</p>
+
+## ✨ Why MyInventory?
+
+Most IT teams track equipment in an Excel sheet that slowly goes stale. MyInventory turns that sheet into a fast desktop app: every device has an owner, a history and a status, and you can answer *"who has this laptop?"* or *"what does Ali hold?"* in seconds — without losing the familiar spreadsheet view.
+
+- **No server, no subscription, no internet.** Everything lives in one local database file on your PC.
+- **Starts from your existing sheet.** Import your Excel master sheet and you are running in a minute.
+- **Looks and feels modern** — animated dashboard, dark mode, and a colour editor to match your company branding.
+
+## 📸 Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/issuance-sheet.png" alt="Issuance sheet"><br><sub><b>Issuance Sheet</b> — your master sheet, grouped by department, sortable on every column</sub></td>
+    <td width="50%"><img src="docs/screenshots/assets.png" alt="Assets"><br><sub><b>Assets</b> — filter by category and status, bulk actions, full history per item</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/user-details.png" alt="User details"><br><sub><b>Users</b> — everything a person holds, issue / return / print their handover form</sub></td>
+    <td width="50%"><img src="docs/screenshots/searchable-dropdown.png" alt="Searchable dropdown"><br><sub><b>Type-to-search</b> pickers for long lists of users, assets and departments</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/appearance.png" alt="Appearance settings"><br><sub><b>Appearance</b> — 8 presets plus a colour picker for every part of the UI</sub></td>
+    <td width="50%"><img src="docs/screenshots/dark-theme.png" alt="Dark theme"><br><sub><b>Dark mode</b> — or let it follow Windows automatically</sub></td>
+  </tr>
+</table>
+
+<sub>Screenshots use generated demo data — no real people or devices.</sub>
+
+## 🚀 Features
+
+| Module | What you can do |
+| --- | --- |
+| 📊 **Dashboard** | Live totals, assets by category / status / department, and a **Needs attention** list: duplicate MAC addresses, expiring warranties, users who left but still hold equipment. |
+| 📋 **Issuance Sheet** | The classic master sheet — one row per device with specs, MAC, peripherals and status. Group by department, search, filter, sort, export to Excel. |
+| 💻 **Assets** | Laptops, desktops, Macs, monitors, keyboards, mice, headphones, phones, USB/HDD, printers… Auto asset tags (`LAP-0001`), serial, MAC, specs, purchase date, warranty, ownership (company / personal). |
+| 👥 **Users** | Add, edit and delete the people who receive equipment. See what each person holds, issue or return items, **print a signed issuance form**. |
+| 🏢 **Departments** | Add, edit and delete departments. Deleting one that still has people asks where to move them. |
+| 🔁 **Issue / Transfer / Return** | One click to hand equipment to someone, move it between people, or return it to stock — every step is recorded. |
+| 🕘 **Activity log** | A full audit trail of who got what and when. |
+| 🎨 **Appearance** | Light / dark / follow Windows, 8 colour presets, custom colours for accents, sidebar and surfaces, corner roundness, animations on/off. Saved with your data. |
+| ⚙️ **Settings** | Manage equipment categories, import / export Excel, backup & restore the database. |
+| 🔎 **Quick search** | Press <kbd>Ctrl</kbd> + <kbd>K</kbd> to jump to any asset, user, department or page. |
+
+## 📥 Install
+
+1. **[Download `MyInventory_Setup.exe`](https://github.com/usamabhatti7/my-inventory/releases/latest/download/MyInventory_Setup.exe)** (or pick a specific version from [Releases](https://github.com/usamabhatti7/my-inventory/releases)).
+2. Run it and follow the wizard. Windows asks for administrator permission because MyInventory installs for all users.
+3. Launch **MyInventory** from the Start Menu or the desktop shortcut.
+
+MyInventory appears in **Control Panel → Programs and Features** (and **Settings → Apps**), so you can uninstall it like any other program. Installing a newer version upgrades the old one in place and keeps your data.
+
+> **"Windows protected your PC" (SmartScreen)?** The installer is not yet code-signed, so Windows may show this notice for new, unsigned apps. Click **More info → Run anyway**. You can inspect the full source code in this repository and build the installer yourself (see below).
+
+**Requirements:** Windows 10 or 11 (64-bit). MyInventory opens in its own app window using Microsoft Edge (already included with Windows) or Google Chrome, and falls back to your default browser. No internet connection is needed.
+
+## 🧭 Quick start
+
+1. **Import your sheet** — *Settings → Import Excel* (or the button on the empty dashboard). Departments, users, devices and peripherals are created for you.
+   Or start fresh: add **Departments**, then **Users**, then **Assets**.
+2. **Issue equipment** — open a user → **Issue asset**, or open an asset → **Issue**. Pick from the searchable list.
+3. **Keep it current** — return, transfer or retire items as things change; the dashboard flags anything that needs attention.
+4. **Make it yours** — open **Appearance** to pick a theme or set your brand colours.
+
+<details>
+<summary><b>Excel import format</b></summary>
+
+MyInventory reads the *Device Issuance Master Sheet* layout:
+
+- A header row starting with **Department** and containing **Device provided**.
+- Department names as banner rows above their employees.
+- Columns: Emp ID · Name · Designation · Device provided · MAC Address · Model · CPU · Storage + Memory · Display · Mouse / Keyboard · Mousepad · Headphones · Mobile · USB/HDD · Status.
+
+Keyboards, mice, mousepads, headphones, phones and USB drives become separate assets owned by the same person. Duplicate MAC addresses are left blank and reported. Importing adds to existing data, so use it on an empty database.
+</details>
+
+<details>
+<summary><b>Where is my data stored?</b></summary>
+
+In a single file: `%APPDATA%\MyInventory\myinventory.db` (also holds your theme). Use **Settings → Backup** to download a copy and **Restore** to load one. Uninstalling asks whether to keep or delete this data.
+</details>
+
+## 🛠️ Build from source
+
+You only need this if you want to modify the app or build the installer yourself.
+
+**Run directly** (Python 3.9+):
+
+```bash
 pip install openpyxl
 python main.py
 ```
-## Build the Windows installer
-Install Python 3.9+ and [Inno Setup 6](https://jrsoftware.org/isdl.php), then double-click `build_exe.bat`.
-Output: `dist\MyInventory_Setup_v1.4.exe` (installer: Control Panel entry, Start Menu, desktop shortcut) and `dist\MyInventory.exe` (portable).
-See `CHANGELOG.md` for version history.
 
-Data lives in `%APPDATA%\MyInventory\myinventory.db` when installed.
+**Try it with demo data** (fake people, great for a first look):
+
+```bash
+# Windows (cmd)
+set MYINVENTORY_DB=demo.db
+python tools\seed_demo.py
+python main.py
+```
+
+**Build the Windows installer** — install [Python](https://www.python.org/downloads/) and [Inno Setup 6](https://jrsoftware.org/isdl.php), then double-click:
+
+```text
+build_exe.bat
+```
+
+This produces `dist\MyInventory_Setup_vX.Y.exe` (installer) and `dist\MyInventory.exe` (portable).
+
+**Publish a release on GitHub** — push a version tag and the included workflow builds the installer and attaches it to a new Release (this is what powers the download button above):
+
+```bash
+git tag -a v1.5 -m "MyInventory v1.5"
+git push origin v1.5
+```
+
+<details>
+<summary><b>Project layout</b></summary>
+
+```text
+main.py          launcher: starts the local server and opens the app window
+server.py        SQLite database, JSON API, Excel import/export, backup
+web/             the user interface (index.html, app.css, app.js — no frameworks)
+assets/          logo (svg / png / ico)
+tools/           demo data generator
+installer.iss    Inno Setup script (Control Panel entry, Start Menu, shortcuts)
+build_exe.bat    one-click build for Windows
+.github/         release workflow
+```
+</details>
+
+**Built with** Python (standard library + openpyxl), SQLite, and plain HTML / CSS / JavaScript. Packaged with PyInstaller and Inno Setup.
+
+## 📝 Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+
+## 👤 Author
+
+**Created by [Usama Bhatti](https://github.com/usamabhatti7)** · by **UB Labs**
+
+If MyInventory is useful to you, a ⭐ on the repo is much appreciated.

@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 APP_NAME = "MyInventory"
-VERSION = "1.4"
+VERSION = "1.5"
 GITHUB_URL = "https://github.com/usamabhatti7"
 
 def resource(*p):
@@ -18,7 +18,7 @@ def data_dir():
         d = os.path.dirname(os.path.abspath(__file__))
     os.makedirs(d, exist_ok=True); return d
 
-DB_PATH = os.path.join(data_dir(), "myinventory.db")
+DB_PATH = os.environ.get("MYINVENTORY_DB") or os.path.join(data_dir(), "myinventory.db")   # env override is for demos/tests
 
 DEFAULT_CATS = [("Desktop", "DSK", "monitor"), ("Laptop", "LAP", "laptop"), ("Mac", "MAC", "apple"),
                 ("Monitor", "MON", "monitor"), ("Keyboard", "KBD", "keyboard"), ("Mouse", "MOU", "mouse"),
@@ -425,7 +425,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         for k, v in (extra or {}).items(): self.send_header(k, v)
-        self.end_headers(); self.wfile.write(body)
+        try: self.end_headers(); self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError): pass   # browser navigated away mid-response
 
     def _body(self):
         n = int(self.headers.get("Content-Length") or 0); return self.rfile.read(n) if n else b""

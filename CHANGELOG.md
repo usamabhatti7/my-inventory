@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.5
+- **README rebuilt** in standard GitHub style: logo, badges, one-click **Download for Windows** button, screenshots, feature table, install guide, build guide.
+- Releases now also publish a fixed-name `MyInventory_Setup.exe` so the download button always points at the newest installer.
+- New `tools/seed_demo.py` to try the app with fake demo data.
+- Quieter server (no error noise when a window closes mid-request).
+
 ## v1.4
 - **Searchable dropdowns**: asset and user pickers (Issue asset, Issue to, Assigned to), department, category and "move users to" lists now have a type-to-search box with a live "n of N" count, keyboard support (arrows, Enter, Esc) and mouse selection. Long lists open above the field when there is no room below.
 - Required dropdowns now show a clear "Please choose..." message if left empty.

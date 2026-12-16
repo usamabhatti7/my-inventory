@@ -15,10 +15,16 @@ jobs:
       - run: python -m PyInstaller --noconsole --onefile --name MyInventory --icon assets/logo.ico --add-data "web;web" --add-data "assets;assets" --hidden-import openpyxl main.py
       - run: choco install innosetup -y --no-progress
       - run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss'
+      - name: Stable-name copy (powers the README download button)
+        shell: pwsh
+        run: Copy-Item (Get-ChildItem dist/MyInventory_Setup_v*.exe | Select-Object -First 1).FullName dist/MyInventory_Setup.exe
       - uses: actions/upload-artifact@v4
         with:
           name: MyInventory_Setup
           path: dist/MyInventory_Setup_v*.exe
       - if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
-        with: { files: dist/MyInventory_Setup_v*.exe }
+        with:
+          files: |
+            dist/MyInventory_Setup_v*.exe
+            dist/MyInventory_Setup.exe
