@@ -264,3 +264,7 @@ th.sortable:hover .sort-ind{opacity:.8}th.sorted .sort-ind{opacity:1}
 .co.sel::after{content:"✓";float:right;color:var(--brand);font-weight:700}
 .co-count{position:sticky;top:0;z-index:1;padding:8px 10px 6px;font-size:11px;color:var(--muted);background:var(--card);text-transform:uppercase;letter-spacing:.5px;font-weight:700}
 .co-empty{padding:16px;text-align:center;color:var(--muted)}
+
+th.num,td.num{width:44px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums;font-size:12px;padding-right:6px}
+.bulk .btn+.btn{margin-left:-4px}
+td input[type=checkbox],th input[type=checkbox]{accent-color:var(--brand);width:16px;height:16px;cursor:pointer}

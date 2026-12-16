@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.7
+- **Row numbers** (#) on Users, Assets and Issuance Sheet tables, always counting from 1 in the current sort/filter order.
+- **Select users**: checkbox on every row plus a select-all box in the header (shows a dash when only some rows are ticked). Shift-click selects a range.
+- **Bulk bar for Users**: set status (Active / Inactive), move to a department, export only the selected rows to Excel, or delete (assets they hold are returned to stock after confirmation). "Select all N" and "Clear" shortcuts.
+- Assets bulk bar gains **Export selected**.
+
 ## v1.6
 - **Animated README**: animated banner (floating logo, drifting colour glow, rotating taglines), pulsing shine-sweep download button, animated divider and an auto-playing app tour GIF.
 - Screenshots refreshed.

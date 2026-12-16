@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 APP_NAME = "MyInventory"
-VERSION = "1.6"
+VERSION = "1.7"
 GITHUB_URL = "https://github.com/usamabhatti7"
 
 def resource(*p):
@@ -368,11 +368,15 @@ def export_xlsx(c, kind, q):
     wb = openpyxl.Workbook(); ws = wb.active
     if kind == "assets":
         ws.title = "Assets"; data = list_assets(c, q)
+        ids = {int(x) for x in (q.get("ids") or [""])[0].split(",") if x.strip().isdigit()}
+        if ids: data = [r for r in data if r["id"] in ids]
         cols = [("tag", "Asset Tag"), ("category", "Category"), ("model", "Model"), ("serial", "Serial"), ("mac", "MAC"), ("cpu", "CPU"),
                 ("ram_storage", "Storage + Memory"), ("display", "Display"), ("status", "Status"), ("ownership", "Ownership"), ("employee_name", "Assigned To"),
                 ("department", "Department"), ("assigned_date", "Issued On"), ("purchase_date", "Purchased"), ("warranty_until", "Warranty Until"), ("notes", "Notes")]
     elif kind == "users":
         ws.title = "Users"; data = rows(c, EMP_SQL + " ORDER BY d.name,e.name")
+        ids = {int(x) for x in (q.get("ids") or [""])[0].split(",") if x.strip().isdigit()}
+        if ids: data = [r for r in data if r["id"] in ids]
         cols = [("emp_code", "Emp ID"), ("name", "Name"), ("designation", "Designation"), ("department", "Department"), ("location", "Location"),
                 ("email", "Email"), ("phone", "Phone"), ("status", "Status"), ("asset_count", "Assets")]
     else:
@@ -515,6 +519,25 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get("action") == "status": c.execute("UPDATE assets SET status=? WHERE id=?", (body["status"], x)); log(c, "Status changed", f"→ {body['status']}", x)
                 elif body.get("action") == "return": release(c, x)
             return {"ok": True}
+        if r == "bulk-users" and m == "POST":
+            ids = [int(x) for x in body.get("ids", [])]; act = body.get("action"); n = 0
+            if act == "status" and body.get("status") in ("Active", "Inactive"):
+                for x in ids:
+                    e = one(c, "SELECT name FROM employees WHERE id=?", (x,))
+                    if e: c.execute("UPDATE employees SET status=? WHERE id=?", (body["status"], x)); log(c, "User edited", f"{e['name']} → {body['status']}", None, x); n += 1
+            elif act == "department":
+                did = body.get("department_id"); did = int(did) if str(did or "").isdigit() else None
+                if did and not one(c, "SELECT 1 x FROM departments WHERE id=?", (did,)): raise ApiError("Department not found")
+                for x in ids:
+                    e = one(c, "SELECT name FROM employees WHERE id=?", (x,))
+                    if e: c.execute("UPDATE employees SET department_id=? WHERE id=?", (did, x)); log(c, "User edited", f"{e['name']} moved", None, x); n += 1
+            elif act == "delete":
+                held = [e["name"] for e in rows(c, "SELECT e.name FROM employees e WHERE e.id IN (%s) AND EXISTS (SELECT 1 FROM assets a WHERE a.employee_id=e.id)" % ",".join("?" * len(ids)), ids)] if ids else []
+                if held and not body.get("return"): raise ApiError(f"{len(held)} selected user(s) still hold equipment.", 409)
+                for x in ids:
+                    if one(c, "SELECT 1 x FROM employees WHERE id=?", (x,)): delete_employee(c, x, {"return": ["1"]}); n += 1
+            else: raise ApiError("Unknown action")
+            return {"ok": True, "n": n}
         if r == "employees":
             if m == "GET" and i is None:
                 sql, a = EMP_SQL + " WHERE 1=1", []

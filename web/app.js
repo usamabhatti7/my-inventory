@@ -92,7 +92,7 @@ let B = { departments: [], categories: [], statuses: [], counts: {} };
 const AF = { q: "", category: "", status: "", unassigned: false };
 const UF = { q: "", department: "", empty: false };
 const IF = { q: "", department: "", device: "", status: "" };
-let route = "dashboard", sel = new Set(), lastAssets = [];
+let route = "dashboard", sel = new Set(), usel = new Set(), lastAssets = [];
 const PAGES = { dashboard: ["Dashboard", "dashboard"], issuance: ["Issuance Sheet", "sheet"], assets: ["Assets", "box"], users: ["Users", "users"], departments: ["Departments", "building"], activity: ["Activity", "activity"], appearance: ["Appearance", "palette"], settings: ["Settings", "settings"] };
 
 async function loadBoot() {
@@ -341,11 +341,11 @@ VIEWS.issuance = async (re) => {
     if (!rows.length) { $("#i-tbl").innerHTML = emptyState("No matching records", "Try different filters, or import your Excel sheet from Settings."); return; }
     let last = null, i = 0, out = "";
     for (const r of rows) {
-      if (gr && r.department !== last) { last = r.department; out += `<tr class="banner"><td colspan="14">${esc(last)}</td></tr>`; }
+      if (gr && r.department !== last) { last = r.department; out += `<tr class="banner"><td colspan="15">${esc(last)}</td></tr>`; }
       const yn = x => x === "Yes" ? '<span class="badge b-Yes">Yes</span>' : '<span class="mute">—</span>';
-      out += `<tr data-act="open-user" data-id="${r.employee_id}" style="--i:${i++}"><td class="nw mute">${esc(r.emp_code)}</td><td><div class="who">${avatar(r.name)}<div><b>${esc(r.name)}</b><small>${esc(r.designation)}</small></div></div></td><td><span class="ci">${r.device ? ic(catIcon(r.device)) + esc(r.device) : '<span class="mute">—</span>'}</span>${r.ownership === "Personal" ? ' <small class="mute">(personal)</small>' : ""}</td><td class="nw">${r.tag ? `<span class="tag">${esc(r.tag)}</span>` : ""}</td><td class="wrap">${esc(r.model)}</td><td class="mono nw">${esc(r.mac)}</td><td class="wrap">${esc(r.cpu)}</td><td class="wrap">${esc(r.ram_storage)}</td><td>${esc(r.display)}</td><td class="wrap">${esc(r.kb_mouse)}</td><td>${yn(r.mousepad)}</td><td>${yn(r.headphones)}</td><td>${esc(r.usb_hdd)}</td><td>${badge(r.status)}</td></tr>`;
+      out += `<tr data-act="open-user" data-id="${r.employee_id}" style="--i:${i}"><td class="num">${++i}</td><td class="nw mute">${esc(r.emp_code)}</td><td><div class="who">${avatar(r.name)}<div><b>${esc(r.name)}</b><small>${esc(r.designation)}</small></div></div></td><td><span class="ci">${r.device ? ic(catIcon(r.device)) + esc(r.device) : '<span class="mute">—</span>'}</span>${r.ownership === "Personal" ? ' <small class="mute">(personal)</small>' : ""}</td><td class="nw">${r.tag ? `<span class="tag">${esc(r.tag)}</span>` : ""}</td><td class="wrap">${esc(r.model)}</td><td class="mono nw">${esc(r.mac)}</td><td class="wrap">${esc(r.cpu)}</td><td class="wrap">${esc(r.ram_storage)}</td><td>${esc(r.display)}</td><td class="wrap">${esc(r.kb_mouse)}</td><td>${yn(r.mousepad)}</td><td>${yn(r.headphones)}</td><td>${esc(r.usb_hdd)}</td><td>${badge(r.status)}</td></tr>`;
     }
-    $("#i-tbl").innerHTML = `<table><thead><tr>${th("iss", "emp_code", "Emp ID")}${th("iss", "name", "User")}${th("iss", "device", "Device")}${th("iss", "tag", "Tag")}${th("iss", "model", "Model")}${th("iss", "mac", "MAC")}${th("iss", "cpu", "CPU")}${th("iss", "ram_storage", "Storage + Memory")}${th("iss", "display", "Display")}${th("iss", "kb_mouse", "Keyboard / Mouse")}${th("iss", "mousepad", "Pad")}${th("iss", "headphones", "Headset")}${th("iss", "usb_hdd", "USB/HDD")}${th("iss", "status", "Status")}</tr></thead><tbody>${out}</tbody></table>`;
+    $("#i-tbl").innerHTML = `<table><thead><tr><th class="num">#</th>${th("iss", "emp_code", "Emp ID")}${th("iss", "name", "User")}${th("iss", "device", "Device")}${th("iss", "tag", "Tag")}${th("iss", "model", "Model")}${th("iss", "mac", "MAC")}${th("iss", "cpu", "CPU")}${th("iss", "ram_storage", "Storage + Memory")}${th("iss", "display", "Display")}${th("iss", "kb_mouse", "Keyboard / Mouse")}${th("iss", "mousepad", "Pad")}${th("iss", "headphones", "Headset")}${th("iss", "usb_hdd", "USB/HDD")}${th("iss", "status", "Status")}</tr></thead><tbody>${out}</tbody></table>`;
   };
   RENDER.iss = renderI; $("#i-grp").onchange = e => { SORT.iss.group = e.target.checked; renderI(); };
   $("#i-q").oninput = debounce(e => { IF.q = e.target.value; draw(); }); $("#i-dep").onchange = e => { IF.department = e.target.value; draw(); };
@@ -369,7 +369,7 @@ VIEWS.assets = async () => {
   const renderA = () => {
     const rows = sortRows(lastAssets, "assets", G.assets); $("#a-cnt").textContent = rows.length + " assets";
     if (!rows.length) { $("#a-tbl").innerHTML = emptyState("No assets found", "Adjust the filters or add a new asset."); return; }
-    $("#a-tbl").innerHTML = `<table><thead><tr><th style="width:34px"><input type="checkbox" id="a-all" ${rows.length && rows.every(r => sel.has(r.id)) ? "checked" : ""}></th>${th("assets", "tag", "Tag")}${th("assets", "category", "Category")}${th("assets", "model", "Model")}${th("assets", "specs", "Specs")}${th("assets", "mac", "MAC")}${th("assets", "status", "Status")}${th("assets", "employee_name", "Assigned to")}${th("assets", "warranty_until", "Warranty")}<th></th></tr></thead><tbody>${rows.map((a, i) => `<tr data-act="open-asset" data-id="${a.id}" style="--i:${i}"><td data-stop><input type="checkbox" class="a-ck" data-id="${a.id}" ${sel.has(a.id) ? "checked" : ""}></td><td><span class="tag">${esc(a.tag)}</span></td><td><span class="ci">${ic(a.icon)}${esc(a.category)}</span></td><td class="wrap">${esc(a.model)}</td><td class="wrap mute">${esc([a.cpu.replace(/Intel\s*\(R\)\s*Core\s*™?\s*/i, ""), a.ram_storage].filter(Boolean).join(" · "))}</td><td class="mono nw">${esc(a.mac)}</td><td>${badge(a.status)}</td><td class="nw">${a.employee_name ? `<div class="who">${avatar(a.employee_name)}<div><b>${esc(a.employee_name)}</b><small>${esc(a.department || "")}</small></div></div>` : '<span class="mute">—</span>'}</td><td class="nw mute">${dateFmt(a.warranty_until)}</td><td class="nw" data-stop><button class="ibtn" title="Edit" data-act="edit-asset" data-id="${a.id}">${ic("edit")}</button><button class="ibtn del" title="Delete" data-act="del-asset" data-id="${a.id}">${ic("trash")}</button></td></tr>`).join("")}</tbody></table>`;
+    $("#a-tbl").innerHTML = `<table><thead><tr><th style="width:34px"><input type="checkbox" id="a-all" title="Select all" ${rows.length && rows.every(r => sel.has(r.id)) ? "checked" : ""}></th><th class="num">#</th>${th("assets", "tag", "Tag")}${th("assets", "category", "Category")}${th("assets", "model", "Model")}${th("assets", "specs", "Specs")}${th("assets", "mac", "MAC")}${th("assets", "status", "Status")}${th("assets", "employee_name", "Assigned to")}${th("assets", "warranty_until", "Warranty")}<th></th></tr></thead><tbody>${rows.map((a, i) => `<tr data-act="open-asset" data-id="${a.id}" style="--i:${i}"><td data-stop><input type="checkbox" class="a-ck" data-id="${a.id}" ${sel.has(a.id) ? "checked" : ""}></td><td class="num">${i + 1}</td><td><span class="tag">${esc(a.tag)}</span></td><td><span class="ci">${ic(a.icon)}${esc(a.category)}</span></td><td class="wrap">${esc(a.model)}</td><td class="wrap mute">${esc([a.cpu.replace(/Intel\s*\(R\)\s*Core\s*™?\s*/i, ""), a.ram_storage].filter(Boolean).join(" · "))}</td><td class="mono nw">${esc(a.mac)}</td><td>${badge(a.status)}</td><td class="nw">${a.employee_name ? `<div class="who">${avatar(a.employee_name)}<div><b>${esc(a.employee_name)}</b><small>${esc(a.department || "")}</small></div></div>` : '<span class="mute">—</span>'}</td><td class="nw mute">${dateFmt(a.warranty_until)}</td><td class="nw" data-stop><button class="ibtn" title="Edit" data-act="edit-asset" data-id="${a.id}">${ic("edit")}</button><button class="ibtn del" title="Delete" data-act="del-asset" data-id="${a.id}">${ic("trash")}</button></td></tr>`).join("")}</tbody></table>`;
     $("#a-all").onchange = e => { $$(".a-ck").forEach(c => { c.checked = e.target.checked; e.target.checked ? sel.add(+c.dataset.id) : sel.delete(+c.dataset.id); }); bulk(); };
     $$(".a-ck").forEach(c => c.onchange = () => { c.checked ? sel.add(+c.dataset.id) : sel.delete(+c.dataset.id); bulk(); });
   };
@@ -381,7 +381,7 @@ VIEWS.assets = async () => {
 };
 function bulk() {
   const el = $("#a-bulk"); if (!el) return;
-  el.innerHTML = sel.size ? `<div class="bulk"><b>${sel.size} selected</b><span style="flex:1"></span><select id="b-st"><option value="">Set status…</option>${B.statuses.map(s => `<option>${s}</option>`).join("")}</select><button class="btn sm" data-act="bulk-return">${ic("undo")} Return to stock</button><button class="btn sm" data-act="bulk-del">${ic("trash")} Delete</button></div>` : "";
+  el.innerHTML = sel.size ? `<div class="bulk"><b>${sel.size} selected</b><span style="flex:1"></span><select id="b-st"><option value="">Set status…</option>${B.statuses.map(s => `<option>${s}</option>`).join("")}</select><button class="btn sm" data-act="bulk-export">${ic("download")} Export</button><button class="btn sm" data-act="bulk-return">${ic("undo")} Return to stock</button><button class="btn sm" data-act="bulk-del">${ic("trash")} Delete</button></div>` : "";
   const s = $("#b-st"); if (s) s.onchange = async () => { if (!s.value) return; await api("POST", "bulk", { action: "status", ids: [...sel], status: s.value }); toast("Status updated"); await refresh(true); };
 }
 
@@ -390,20 +390,32 @@ VIEWS.users = async () => {
   v.innerHTML = `<div class="toolbar"><div class="search">${ic("search")}<input id="u-q" placeholder="Search name, ID, designation, site…" value="${esc(UF.q)}"></div>
    <select id="u-dep"><option value="">All departments</option>${B.departments.map(d => `<option ${UF.department === d.name ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select>
    <label class="switch"><input type="checkbox" id="u-em" ${UF.empty ? "checked" : ""}><i></i> No equipment</label><span class="sp"></span><span class="mute" id="u-cnt"></span>
-   <button class="btn" data-act="export-users">${ic("download")} Export</button><button class="btn primary" data-act="new-user">${ic("userplus")} Add user</button></div><div class="card tbl-card"><div class="tbl-scroll" id="u-tbl"></div></div>`;
+   <button class="btn" data-act="export-users">${ic("download")} Export</button><button class="btn primary" data-act="new-user">${ic("userplus")} Add user</button></div><div id="u-bulk"></div><div class="card tbl-card"><div class="tbl-scroll" id="u-tbl"></div></div>`;
   const draw = async () => {
     const qs = new URLSearchParams({ q: UF.q, department: UF.department }); [...qs.keys()].forEach(k => !qs.get(k) && qs.delete(k));
-    let rows = await api("GET", "employees?" + qs); if (UF.empty) rows = rows.filter(u => !u.asset_count && u.status === "Active"); DATA.users = rows; renderU();
+    let rows = await api("GET", "employees?" + qs); if (UF.empty) rows = rows.filter(u => !u.asset_count && u.status === "Active"); DATA.users = rows; usel.clear(); ubulk(); renderU();
   };
   const renderU = () => {
     const rows = sortRows(DATA.users, "users", G.users); $("#u-cnt").textContent = rows.length + " users";
     if (!rows.length) { $("#u-tbl").innerHTML = emptyState("No users found", "Add a user or change the filters."); return; }
-    $("#u-tbl").innerHTML = `<table><thead><tr>${th("users", "name", "User")}${th("users", "emp_code", "Emp ID")}${th("users", "department", "Department")}${th("users", "location", "Location")}${th("users", "asset_count", "Equipment")}${th("users", "status", "Status")}<th></th></tr></thead><tbody>${rows.map((u, i) => `<tr data-act="open-user" data-id="${u.id}" style="--i:${i}"><td><div class="who">${avatar(u.name)}<div><b>${esc(u.name)}</b><small>${esc(u.designation)}</small></div></div></td><td class="mute">${esc(u.emp_code)}</td><td>${esc(u.department || "—")}</td><td>${esc(u.location || "—")}</td><td><span class="tag">${u.asset_count} item${u.asset_count === 1 ? "" : "s"}</span></td><td>${badge(u.status)}</td><td class="nw" data-stop><button class="ibtn" title="Edit" data-act="edit-user" data-id="${u.id}">${ic("edit")}</button><button class="ibtn del" title="Delete" data-act="del-user" data-id="${u.id}">${ic("trash")}</button></td></tr>`).join("")}</tbody></table>`;
+    $("#u-tbl").innerHTML = `<table><thead><tr><th style="width:34px"><input type="checkbox" id="u-all" title="Select all ${rows.length}" ${rows.length && rows.every(r => usel.has(r.id)) ? "checked" : ""}></th><th class="num">#</th>${th("users", "name", "User")}${th("users", "emp_code", "Emp ID")}${th("users", "department", "Department")}${th("users", "location", "Location")}${th("users", "asset_count", "Equipment")}${th("users", "status", "Status")}<th></th></tr></thead><tbody>${rows.map((u, i) => `<tr data-act="open-user" data-id="${u.id}" style="--i:${i}"><td data-stop><input type="checkbox" class="u-ck" data-id="${u.id}" ${usel.has(u.id) ? "checked" : ""}></td><td class="num">${i + 1}</td><td><div class="who">${avatar(u.name)}<div><b>${esc(u.name)}</b><small>${esc(u.designation)}</small></div></div></td><td class="mute">${esc(u.emp_code)}</td><td>${esc(u.department || "—")}</td><td>${esc(u.location || "—")}</td><td><span class="tag">${u.asset_count} item${u.asset_count === 1 ? "" : "s"}</span></td><td>${badge(u.status)}</td><td class="nw" data-stop><button class="ibtn" title="Edit" data-act="edit-user" data-id="${u.id}">${ic("edit")}</button><button class="ibtn del" title="Delete" data-act="del-user" data-id="${u.id}">${ic("trash")}</button></td></tr>`).join("")}</tbody></table>`;
+    const all = $("#u-all"); all.indeterminate = !all.checked && rows.some(r => usel.has(r.id));
+    all.onchange = e => { rows.forEach(r => e.target.checked ? usel.add(r.id) : usel.delete(r.id)); $$(".u-ck").forEach(c => c.checked = e.target.checked); ubulk(); };
+    let lastI = -1; $$(".u-ck").forEach((c, i) => c.onclick = e => { if (e.shiftKey && lastI > -1) { const [a, b] = [Math.min(lastI, i), Math.max(lastI, i)]; $$(".u-ck").slice(a, b + 1).forEach(x => { x.checked = c.checked; c.checked ? usel.add(+x.dataset.id) : usel.delete(+x.dataset.id); }); } else c.checked ? usel.add(+c.dataset.id) : usel.delete(+c.dataset.id); lastI = i; ubulk(); });
   };
   RENDER.users = renderU;
   $("#u-q").oninput = debounce(e => { UF.q = e.target.value; draw(); }); $("#u-dep").onchange = e => { UF.department = e.target.value; draw(); }; $("#u-em").onchange = e => { UF.empty = e.target.checked; draw(); };
   await draw();
 };
+
+function ubulk() {
+  const el = $("#u-bulk"); if (!el) return; const n = usel.size;
+  const all = $("#u-all"); if (all) { const rows = DATA.users || []; all.checked = !!rows.length && rows.every(r => usel.has(r.id)); all.indeterminate = !all.checked && rows.some(r => usel.has(r.id)); }
+  el.innerHTML = n ? `<div class="bulk"><b>${n} selected</b><button class="btn sm" data-act="u-selall">Select all ${(DATA.users || []).length}</button><button class="btn sm" data-act="u-clear">Clear</button><span style="flex:1"></span><select id="ub-st"><option value="">Set status…</option><option>Active</option><option>Inactive</option></select><select id="ub-dep"><option value="">Move to department…</option>${B.departments.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join("")}</select><button class="btn sm" data-act="u-export">${ic("download")} Export</button><button class="btn sm" data-act="u-del">${ic("trash")} Delete</button></div>` : "";
+  const st = $("#ub-st"), dp = $("#ub-dep");
+  if (st) st.onchange = async () => { if (!st.value) return; await api("POST", "bulk-users", { action: "status", ids: [...usel], status: st.value }); toast(n + " user(s) updated"); await refresh(true); };
+  if (dp) dp.onchange = async () => { if (!dp.value) return; await api("POST", "bulk-users", { action: "department", ids: [...usel], department_id: dp.value }); toast(n + " user(s) moved"); await refresh(true); };
+}
 
 VIEWS.departments = async () => {
   const v = $("#view"), tot = Math.max(1, ...B.departments.map(d => d.assets));
@@ -537,6 +549,15 @@ const A = {
   "export-issuance": () => download("export/issuance", "MyInventory_Issuance_Master.xlsx"), "export-assets": () => download("export/assets", "MyInventory_Assets.xlsx"), "export-users": () => download("export/users", "MyInventory_Users.xlsx"),
   import: () => $("#file-import").click(), backup: () => download("backup", `MyInventory_backup_${new Date().toISOString().slice(0, 10)}.db`), restore: () => $("#file-restore").click(),
   reset: () => { openForm("Erase all data", "This permanently deletes every user, department and asset. Type RESET to confirm.", [{ k: "confirm", label: "Type RESET", full: 1, req: 1 }], {}, async d => { await api("POST", "reset", d); toast("All data erased"); await refresh(); }, "Erase everything"); },
+  "u-selall": () => { (DATA.users || []).forEach(r => usel.add(r.id)); $$(".u-ck").forEach(c => c.checked = true); ubulk(); },
+  "u-clear": () => { usel.clear(); $$(".u-ck").forEach(c => c.checked = false); ubulk(); },
+  "u-export": () => download("export/users?ids=" + [...usel].join(","), "MyInventory_Users_selected.xlsx"),
+  "u-del": async () => {
+    const held = (DATA.users || []).filter(u => usel.has(u.id) && u.asset_count).length;
+    if (!await confirmBox({ title: `Delete ${usel.size} user(s)?`, msg: "This cannot be undone." + (held ? `<br><br><b>${held}</b> of them hold equipment, which will be returned to stock.` : ""), ok: held ? "Return assets & delete" : "Delete", danger: 1 })) return;
+    try { await api("POST", "bulk-users", { action: "delete", ids: [...usel], return: 1 }); toast("Users deleted"); await refresh(true); } catch (e) { toast(e.message, "err"); }
+  },
+  "bulk-export": () => download("export/assets?ids=" + [...sel].join(","), "MyInventory_Assets_selected.xlsx"),
   "bulk-return": async () => { await api("POST", "bulk", { action: "return", ids: [...sel] }); toast("Returned to stock"); await refresh(true); },
   "bulk-del": async () => { if (await confirmBox({ title: `Delete ${sel.size} assets?`, msg: "This cannot be undone.", ok: "Delete", danger: 1 })) { await api("DELETE", "assets?ids=" + [...sel].join(",")); toast("Deleted"); await refresh(true); } },
 };
