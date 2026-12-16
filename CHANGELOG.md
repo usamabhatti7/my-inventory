@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.8
+- **Former Users section** (sidebar): everyone marked *Inactive / left company* moves out of Users into their own page, with a live count. History is kept; anyone who still holds equipment is flagged "Holds N", with a "Still holding equipment" filter to chase returns.
+- Quick actions: **Mark as left** (row icon or bulk) and **Reinstate** to bring someone back. Bulk bar on Former Users also supports move, export and delete.
+- Users now lists active people only; the dashboard alert for leavers with equipment links straight to Former Users.
+- **Check for updates**: small refresh icon next to the creator's name (and a button in Settings > About). Asks GitHub for the latest release, tells you if you are up to date, or offers a one-click download of the new installer. An amber dot appears when an update is waiting. Needs internet only for this check.
+
 ## v1.7
 - **Row numbers** (#) on Users, Assets and Issuance Sheet tables, always counting from 1 in the current sort/filter order.
 - **Select users**: checkbox on every row plus a select-all box in the header (shows a dash when only some rows are ticked). Shift-click selects a range.

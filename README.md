@@ -58,6 +58,8 @@ Most IT teams track equipment in an Excel sheet that slowly goes stale. MyInvent
 
 <p align="center"><img src="docs/screenshots/users-select.png" alt="Row numbers and bulk selection" width="760"><br><sub><b>Select &amp; act</b> — numbered rows, select all / shift-click ranges, bulk status, move, export and delete</sub></p>
 
+<p align="center"><img src="docs/screenshots/former-users.png" alt="Former users" width="760"><br><sub><b>Former Users</b> — people who left the company get their own page, with equipment still to collect flagged</sub></p>
+
 <sub>Screenshots use generated demo data — no real people or devices.</sub>
 
 ## 🚀 Features
@@ -144,8 +146,8 @@ This produces `dist\MyInventory_Setup_vX.Y.exe` (installer) and `dist\MyInventor
 **Publish a release on GitHub** — push a version tag and the included workflow builds the installer and attaches it to a new Release (this is what powers the download button above):
 
 ```bash
-git tag -a v1.7 -m "MyInventory v1.7"
-git push origin v1.7
+git tag -a v1.8 -m "MyInventory v1.8"
+git push origin v1.8
 ```
 
 <details>

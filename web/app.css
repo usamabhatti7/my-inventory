@@ -268,3 +268,11 @@ th.sortable:hover .sort-ind{opacity:.8}th.sorted .sort-ind{opacity:1}
 th.num,td.num{width:44px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums;font-size:12px;padding-right:6px}
 .bulk .btn+.btn{margin-left:-4px}
 td input[type=checkbox],th input[type=checkbox]{accent-color:var(--brand);width:16px;height:16px;cursor:pointer}
+
+button.gh{border:0;background:transparent;cursor:pointer;padding:0;position:relative}
+.gh.upd:hover{transform:rotate(180deg) scale(1.2)}.gh.upd svg{width:13px;height:13px;fill:none}
+.gh.upd.spin svg{animation:spin .8s linear infinite}
+.gh.upd.has-upd::after{content:"";position:absolute;top:-1px;right:-1px;width:7px;height:7px;border-radius:50%;background:#f59e0b;box-shadow:0 0 0 2px var(--side2,#0d0f26);animation:pulse 1.4s infinite}
+.note-bar{display:flex;gap:10px;align-items:center;padding:10px 14px;margin-bottom:12px;border-radius:12px;font-size:13px;color:var(--text);background:color-mix(in srgb,#f59e0b 12%,var(--card));border:1px solid color-mix(in srgb,#f59e0b 35%,transparent);animation:fadeUp .3s var(--ease)}
+.note-bar svg{width:18px;height:18px;flex:none;color:#d97706}
+@keyframes pulse{50%{transform:scale(1.5);opacity:.6}}

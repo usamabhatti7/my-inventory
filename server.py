@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 APP_NAME = "MyInventory"
-VERSION = "1.7"
+VERSION = "1.8"
 GITHUB_URL = "https://github.com/usamabhatti7"
 
 def resource(*p):
@@ -238,7 +238,32 @@ def bootstrap(c):
             "(SELECT COUNT(*) FROM assets a JOIN employees e ON e.id=a.employee_id WHERE e.department_id=d.id) AS assets FROM departments d ORDER BY d.name"),
             "categories": rows(c, "SELECT c.*,(SELECT COUNT(*) FROM assets a WHERE a.category_id=c.id) AS assets FROM categories c ORDER BY c.id"),
             "statuses": STATUSES, "counts": {"assets": c.execute("SELECT COUNT(*) FROM assets").fetchone()[0],
-            "users": c.execute("SELECT COUNT(*) FROM employees").fetchone()[0]}}
+            "users": c.execute("SELECT COUNT(*) FROM employees WHERE status<>'Inactive'").fetchone()[0],
+            "former": c.execute("SELECT COUNT(*) FROM employees WHERE status='Inactive'").fetchone()[0]}}
+
+REPO = "usamabhatti7/my-inventory"
+
+def _vtuple(v):
+    t = [int(x) for x in re.findall(r"\d+", str(v))[:3]]
+    return tuple(t + [0] * (3 - len(t)))
+
+def check_update():
+    """Ask GitHub for the newest release and compare with this version."""
+    import urllib.request, urllib.error
+    url = os.environ.get("MYINVENTORY_UPDATE_URL") or f"https://api.github.com/repos/{REPO}/releases/latest"
+    out = {"current": VERSION, "page": f"https://github.com/{REPO}/releases/latest",
+           "download": f"https://github.com/{REPO}/releases/latest/download/MyInventory_Setup.exe"}
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "MyInventory/" + VERSION, "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=8) as r: d = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if e.code == 404: return {**out, "latest": VERSION, "up_to_date": True, "note": "No release published yet"}
+        return {**out, "error": f"GitHub answered {e.code}. Try again later."}
+    except Exception:
+        return {**out, "error": "Could not reach GitHub. Check your internet connection."}
+    latest = str(d.get("tag_name") or "").lstrip("vV") or VERSION
+    return {**out, "latest": latest, "up_to_date": _vtuple(latest) <= _vtuple(VERSION), "name": d.get("name") or "",
+            "published": (d.get("published_at") or "")[:10], "notes": (d.get("body") or "")[:600]}
 
 def dashboard(c):
     s = lambda sql: c.execute(sql).fetchone()[0]
@@ -489,6 +514,11 @@ class Handler(BaseHTTPRequestHandler):
         if r == "settings":
             if m == "PUT": put_settings(c, body); return {"ok": True}
             return get_settings(c)
+        if r == "check-update": return check_update()
+        if r == "open-url" and m == "POST":
+            u = str(body.get("url", ""))
+            if not u.startswith("https://github.com/usamabhatti7/"): raise ApiError("Link not allowed")
+            webbrowser.open(u); return {"ok": True}
         if r == "open-github" and m == "POST":
             webbrowser.open(GITHUB_URL); return {"ok": True}
         if r == "dashboard": return dashboard(c)
@@ -542,6 +572,7 @@ class Handler(BaseHTTPRequestHandler):
             if m == "GET" and i is None:
                 sql, a = EMP_SQL + " WHERE 1=1", []
                 if q.get("department"): sql += " AND d.name=?"; a.append(q["department"][0])
+                if q.get("status") and q["status"][0] in ("Active", "Inactive"): sql += " AND e.status=?"; a.append(q["status"][0])
                 for w in (q.get("q") or [""])[0].split():
                     sql += " AND (e.name LIKE ? OR e.emp_code LIKE ? OR e.designation LIKE ? OR d.name LIKE ? OR e.location LIKE ?)"; a += [f"%{w}%"] * 5
                 return rows(c, sql + " ORDER BY e.name", a)

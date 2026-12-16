@@ -27,6 +27,7 @@ const P = {
   phone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>', drive: '<rect x="3" y="8" width="18" height="9" rx="2"/><path d="M7 13h.01M11 13h2"/>',
   printer: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>', square: '<rect x="4" y="6" width="16" height="12" rx="2"/>',
   apple: '<path d="M12 7c1-2 3-2.5 3-2.5 0 2-1 3-3 3.5"/><path d="M8 9c-2 0-4 2-3.5 6 .5 3 2.5 6 4.5 5.5 1-.3 1.5-.7 3-.7s2 .4 3 .7c2 .5 4-2.5 4.5-5.5.5-4-1.5-6-3.5-6-1.5 0-2.5 1-4 1S9.5 9 8 9z"/>',
+  userx: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 3-6 6.5-6 1.5 0 2.8.4 3.9 1.1M17 9l5 5M22 9l-5 5"/>', refresh: '<path d="M21 12a9 9 0 01-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0115.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
   userplus: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 3-6 6.5-6 1.5 0 2.800.4 3.900 1.100M19 8v6M16 11h6"/>',
   link: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.700-5.700l-1 1M14 10a4 4 0 00-5.700 0l-3 3a4 4 0 005.700 5.700l1-1"/>',
   shield: '<path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>', refresh: '<path d="M21 12a9 9 0 11-3-6.700M21 4v5h-5"/>',
@@ -93,11 +94,11 @@ const AF = { q: "", category: "", status: "", unassigned: false };
 const UF = { q: "", department: "", empty: false };
 const IF = { q: "", department: "", device: "", status: "" };
 let route = "dashboard", sel = new Set(), usel = new Set(), lastAssets = [];
-const PAGES = { dashboard: ["Dashboard", "dashboard"], issuance: ["Issuance Sheet", "sheet"], assets: ["Assets", "box"], users: ["Users", "users"], departments: ["Departments", "building"], activity: ["Activity", "activity"], appearance: ["Appearance", "palette"], settings: ["Settings", "settings"] };
+const PAGES = { dashboard: ["Dashboard", "dashboard"], issuance: ["Issuance Sheet", "sheet"], assets: ["Assets", "box"], users: ["Users", "users"], former: ["Former Users", "userx"], departments: ["Departments", "building"], activity: ["Activity", "activity"], appearance: ["Appearance", "palette"], settings: ["Settings", "settings"] };
 
 async function loadBoot() {
   B = await api("GET", "bootstrap"); $("#ver").textContent = B.version; if (!THEME_LOADED) { THEME_LOADED = true; loadTheme(B.settings && B.settings.appearance); }
-  $("#nav").innerHTML = Object.entries(PAGES).map(([k, [t, i]]) => `<a data-go="${k}" class="${k === route ? "on" : ""}">${ic(i)}<span class="t">${t}</span>${k === "assets" ? `<span class="cnt">${B.counts.assets}</span>` : k === "users" ? `<span class="cnt">${B.counts.users}</span>` : k === "departments" ? `<span class="cnt">${B.departments.length}</span>` : ""}</a>`).join("");
+  $("#nav").innerHTML = Object.entries(PAGES).map(([k, [t, i]]) => `<a data-go="${k}" class="${k === route ? "on" : ""}">${ic(i)}<span class="t">${t}</span>${k === "assets" ? `<span class="cnt">${B.counts.assets}</span>` : k === "users" ? `<span class="cnt">${B.counts.users}</span>` : k === "former" ? `<span class="cnt">${B.counts.former || 0}</span>` : k === "departments" ? `<span class="cnt">${B.departments.length}</span>` : ""}</a>`).join("");
 }
 async function go(r) {
   route = PAGES[r] ? r : "dashboard"; if (location.hash !== "#" + route) history.replaceState(null, "", "#" + route);
@@ -308,7 +309,7 @@ VIEWS.dashboard = async () => {
   const maxC = Math.max(1, ...d.by_category.map(x => x.n)), maxD = Math.max(1, ...d.by_department.map(x => x.n));
   const al = d.alerts, items = [];
   al.duplicate_macs.slice(0, 4).forEach(m => items.push(["#ef4444", "alert", "Duplicate MAC address", `${m.mac} → ${m.tags}`, `search:${m.mac}`]));
-  al.inactive_holders.slice(0, 4).forEach(u => items.push(["#f59e0b", "users", `${u.name} is inactive`, `Still holds ${u.n} asset(s) — collect & return`, `user:${u.id}`]));
+  al.inactive_holders.slice(0, 4).forEach(u => items.push(["#f59e0b", "former", `${u.name} has left`, `Still holds ${u.n} asset(s) — collect & return`, `user:${u.id}`]));
   al.warranty.slice(0, 4).forEach(a => items.push(["#8b5cf6", "shield", `Warranty ${a.warranty_until < new Date().toISOString().slice(0, 10) ? "expired" : "ending"}: ${a.tag}`, `${a.model || ""} · ${a.warranty_until}`, `asset:${a.id}`]));
   if (al.no_devices) items.push(["#3b82f6", "users", `${al.no_devices} active user(s) with no equipment`, "Click to review", "nodev"]);
   v.innerHTML = (d.assets === 0 ? `<div class="card hero">${logo(64)}<div><h2>Welcome to MyInventory</h2><p>Your inventory is empty. Import your existing Excel issuance sheet or start adding devices.</p></div><div class="acts"><button class="btn" data-act="import">${ic("upload")} Import Excel sheet</button><button class="btn" data-act="new-asset">${ic("plus")} Add first asset</button></div></div>`
@@ -385,35 +386,37 @@ function bulk() {
   const s = $("#b-st"); if (s) s.onchange = async () => { if (!s.value) return; await api("POST", "bulk", { action: "status", ids: [...sel], status: s.value }); toast("Status updated"); await refresh(true); };
 }
 
-VIEWS.users = async () => {
-  const v = $("#view");
-  v.innerHTML = `<div class="toolbar"><div class="search">${ic("search")}<input id="u-q" placeholder="Search name, ID, designation, site…" value="${esc(UF.q)}"></div>
+VIEWS.users = () => usersView("Active");
+VIEWS.former = () => usersView("Inactive");
+async function usersView(MODE) {
+  const v = $("#view"), FORMER = MODE === "Inactive";
+  v.innerHTML = `<div class="toolbar"><div class="search">${ic("search")}<input id="u-q" placeholder="${FORMER ? "Search former users…" : "Search name, ID, designation, site…"}" value="${esc(UF.q)}"></div>
    <select id="u-dep"><option value="">All departments</option>${B.departments.map(d => `<option ${UF.department === d.name ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select>
-   <label class="switch"><input type="checkbox" id="u-em" ${UF.empty ? "checked" : ""}><i></i> No equipment</label><span class="sp"></span><span class="mute" id="u-cnt"></span>
-   <button class="btn" data-act="export-users">${ic("download")} Export</button><button class="btn primary" data-act="new-user">${ic("userplus")} Add user</button></div><div id="u-bulk"></div><div class="card tbl-card"><div class="tbl-scroll" id="u-tbl"></div></div>`;
+   ${FORMER ? `<label class="switch"><input type="checkbox" id="u-em" ${UF.holding ? "checked" : ""}><i></i> Still holding equipment</label>` : `<label class="switch"><input type="checkbox" id="u-em" ${UF.empty ? "checked" : ""}><i></i> No equipment</label>`}<span class="sp"></span><span class="mute" id="u-cnt"></span>
+   <button class="btn" data-act="export-users">${ic("download")} Export</button>${FORMER ? "" : `<button class="btn primary" data-act="new-user">${ic("userplus")} Add user</button>`}</div>${FORMER ? `<div class="note-bar">${ic("userx")}<span>Employees who have <b>left the company</b>. Their history is kept. Collect any equipment they still hold, or <b>Reinstate</b> them if they return.</span></div>` : ""}<div id="u-bulk"></div><div class="card tbl-card"><div class="tbl-scroll" id="u-tbl"></div></div>`;
   const draw = async () => {
-    const qs = new URLSearchParams({ q: UF.q, department: UF.department }); [...qs.keys()].forEach(k => !qs.get(k) && qs.delete(k));
-    let rows = await api("GET", "employees?" + qs); if (UF.empty) rows = rows.filter(u => !u.asset_count && u.status === "Active"); DATA.users = rows; usel.clear(); ubulk(); renderU();
+    const qs = new URLSearchParams({ q: UF.q, department: UF.department, status: MODE }); [...qs.keys()].forEach(k => !qs.get(k) && qs.delete(k));
+    let rows = await api("GET", "employees?" + qs); if (!FORMER && UF.empty) rows = rows.filter(u => !u.asset_count); if (FORMER && UF.holding) rows = rows.filter(u => u.asset_count); DATA.users = rows; usel.clear(); ubulk(); renderU();
   };
   const renderU = () => {
     const rows = sortRows(DATA.users, "users", G.users); $("#u-cnt").textContent = rows.length + " users";
-    if (!rows.length) { $("#u-tbl").innerHTML = emptyState("No users found", "Add a user or change the filters."); return; }
-    $("#u-tbl").innerHTML = `<table><thead><tr><th style="width:34px"><input type="checkbox" id="u-all" title="Select all ${rows.length}" ${rows.length && rows.every(r => usel.has(r.id)) ? "checked" : ""}></th><th class="num">#</th>${th("users", "name", "User")}${th("users", "emp_code", "Emp ID")}${th("users", "department", "Department")}${th("users", "location", "Location")}${th("users", "asset_count", "Equipment")}${th("users", "status", "Status")}<th></th></tr></thead><tbody>${rows.map((u, i) => `<tr data-act="open-user" data-id="${u.id}" style="--i:${i}"><td data-stop><input type="checkbox" class="u-ck" data-id="${u.id}" ${usel.has(u.id) ? "checked" : ""}></td><td class="num">${i + 1}</td><td><div class="who">${avatar(u.name)}<div><b>${esc(u.name)}</b><small>${esc(u.designation)}</small></div></div></td><td class="mute">${esc(u.emp_code)}</td><td>${esc(u.department || "—")}</td><td>${esc(u.location || "—")}</td><td><span class="tag">${u.asset_count} item${u.asset_count === 1 ? "" : "s"}</span></td><td>${badge(u.status)}</td><td class="nw" data-stop><button class="ibtn" title="Edit" data-act="edit-user" data-id="${u.id}">${ic("edit")}</button><button class="ibtn del" title="Delete" data-act="del-user" data-id="${u.id}">${ic("trash")}</button></td></tr>`).join("")}</tbody></table>`;
+    if (!rows.length) { $("#u-tbl").innerHTML = (FORMER ? emptyState("No former users", "Anyone you mark as left will appear here.") : emptyState("No users found", "Add a user or change the filters.")); return; }
+    $("#u-tbl").innerHTML = `<table><thead><tr><th style="width:34px"><input type="checkbox" id="u-all" title="Select all ${rows.length}" ${rows.length && rows.every(r => usel.has(r.id)) ? "checked" : ""}></th><th class="num">#</th>${th("users", "name", "User")}${th("users", "emp_code", "Emp ID")}${th("users", "department", "Department")}${th("users", "location", "Location")}${th("users", "asset_count", "Equipment")}${th("users", "status", "Status")}<th></th></tr></thead><tbody>${rows.map((u, i) => `<tr data-act="open-user" data-id="${u.id}" style="--i:${i}"><td data-stop><input type="checkbox" class="u-ck" data-id="${u.id}" ${usel.has(u.id) ? "checked" : ""}></td><td class="num">${i + 1}</td><td><div class="who">${avatar(u.name)}<div><b>${esc(u.name)}</b><small>${esc(u.designation)}</small></div></div></td><td class="mute">${esc(u.emp_code)}</td><td>${esc(u.department || "—")}</td><td>${esc(u.location || "—")}</td><td><span class="tag">${u.asset_count} item${u.asset_count === 1 ? "" : "s"}</span></td><td>${FORMER && u.asset_count ? `<span class="badge b-Repair" title="Still holds equipment">Holds ${u.asset_count}</span>` : badge(u.status)}</td><td class="nw" data-stop>${FORMER ? `<button class="ibtn" title="Reinstate (back to Users)" data-act="u-rejoin" data-id="${u.id}">${ic("undo")}</button>` : `<button class="ibtn" title="Mark as left company" data-act="u-left" data-id="${u.id}">${ic("userx")}</button>`}<button class="ibtn" title="Edit" data-act="edit-user" data-id="${u.id}">${ic("edit")}</button><button class="ibtn del" title="Delete" data-act="del-user" data-id="${u.id}">${ic("trash")}</button></td></tr>`).join("")}</tbody></table>`;
     const all = $("#u-all"); all.indeterminate = !all.checked && rows.some(r => usel.has(r.id));
     all.onchange = e => { rows.forEach(r => e.target.checked ? usel.add(r.id) : usel.delete(r.id)); $$(".u-ck").forEach(c => c.checked = e.target.checked); ubulk(); };
     let lastI = -1; $$(".u-ck").forEach((c, i) => c.onclick = e => { if (e.shiftKey && lastI > -1) { const [a, b] = [Math.min(lastI, i), Math.max(lastI, i)]; $$(".u-ck").slice(a, b + 1).forEach(x => { x.checked = c.checked; c.checked ? usel.add(+x.dataset.id) : usel.delete(+x.dataset.id); }); } else c.checked ? usel.add(+c.dataset.id) : usel.delete(+c.dataset.id); lastI = i; ubulk(); });
   };
   RENDER.users = renderU;
-  $("#u-q").oninput = debounce(e => { UF.q = e.target.value; draw(); }); $("#u-dep").onchange = e => { UF.department = e.target.value; draw(); }; $("#u-em").onchange = e => { UF.empty = e.target.checked; draw(); };
+  $("#u-q").oninput = debounce(e => { UF.q = e.target.value; draw(); }); $("#u-dep").onchange = e => { UF.department = e.target.value; draw(); }; $("#u-em").onchange = e => { UF[FORMER ? "holding" : "empty"] = e.target.checked; draw(); };
+  window.__umode = MODE;
   await draw();
-};
+}
 
 function ubulk() {
   const el = $("#u-bulk"); if (!el) return; const n = usel.size;
   const all = $("#u-all"); if (all) { const rows = DATA.users || []; all.checked = !!rows.length && rows.every(r => usel.has(r.id)); all.indeterminate = !all.checked && rows.some(r => usel.has(r.id)); }
-  el.innerHTML = n ? `<div class="bulk"><b>${n} selected</b><button class="btn sm" data-act="u-selall">Select all ${(DATA.users || []).length}</button><button class="btn sm" data-act="u-clear">Clear</button><span style="flex:1"></span><select id="ub-st"><option value="">Set status…</option><option>Active</option><option>Inactive</option></select><select id="ub-dep"><option value="">Move to department…</option>${B.departments.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join("")}</select><button class="btn sm" data-act="u-export">${ic("download")} Export</button><button class="btn sm" data-act="u-del">${ic("trash")} Delete</button></div>` : "";
-  const st = $("#ub-st"), dp = $("#ub-dep");
-  if (st) st.onchange = async () => { if (!st.value) return; await api("POST", "bulk-users", { action: "status", ids: [...usel], status: st.value }); toast(n + " user(s) updated"); await refresh(true); };
+  el.innerHTML = n ? `<div class="bulk"><b>${n} selected</b><button class="btn sm" data-act="u-selall">Select all ${(DATA.users || []).length}</button><button class="btn sm" data-act="u-clear">Clear</button><span style="flex:1"></span>${window.__umode === "Inactive" ? `<button class="btn sm" data-act="u-reinstate">${ic("undo")} Reinstate</button>` : `<button class="btn sm" data-act="u-markleft">${ic("userx")} Mark as left</button>`}<select id="ub-dep"><option value="">Move to department…</option>${B.departments.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join("")}</select><button class="btn sm" data-act="u-export">${ic("download")} Export</button><button class="btn sm" data-act="u-del">${ic("trash")} Delete</button></div>` : "";
+  const dp = $("#ub-dep");
   if (dp) dp.onchange = async () => { if (!dp.value) return; await api("POST", "bulk-users", { action: "department", ids: [...usel], department_id: dp.value }); toast(n + " user(s) moved"); await refresh(true); };
 }
 
@@ -438,7 +441,7 @@ VIEWS.settings = async () => {
   <div class="card"><h3>${ic("download")} Import / Export</h3><div class="set-row"><div class="grow"><b>Import Excel sheet</b><small>Reads the Device Issuance Master Sheet layout (adds to existing data)</small></div><button class="btn sm" data-act="import">${ic("upload")} Import</button></div>
   <div class="set-row"><div class="grow"><b>Issuance master sheet</b><small>Excel with one row per user device</small></div><button class="btn sm" data-act="export-issuance">${ic("download")} Excel</button></div>
   <div class="set-row"><div class="grow"><b>All assets</b></div><button class="btn sm" data-act="export-assets">${ic("download")} Excel</button></div><div class="set-row"><div class="grow"><b>All users</b></div><button class="btn sm" data-act="export-users">${ic("download")} Excel</button></div></div>
-  <div class="card"><h3>${ic("shield")} About</h3><div class="about">${logo(56)}<div><b style="font-size:17px">MyInventory</b> <span class="badge b-In-Stock">v${B.version}</span><p>Created by <b>Usama Bhatti</b></p><p>by <b>UB Labs</b></p><p><a class="gh-link" data-act="github" href="${GITHUB}" title="Open on GitHub">${GH_ICON} github.com/usamabhatti7</a></p></div></div></div>
+  <div class="card"><h3>${ic("shield")} About</h3><div class="about">${logo(56)}<div><b style="font-size:17px">MyInventory</b> <span class="badge b-In-Stock">v${B.version}</span><p>Created by <b>Usama Bhatti</b></p><p>by <b>UB Labs</b></p><p><a class="gh-link" data-act="github" href="${GITHUB}" title="Open on GitHub">${GH_ICON} github.com/usamabhatti7</a></p><p style="margin-top:10px"><button class="btn sm" data-act="check-update">${ic("refresh")} Check for updates</button></p></div></div></div>
   <div class="card"><h3>${ic("shield")} Backup & data</h3><div class="set-row"><div class="grow"><b>Backup database</b><small>Download a copy of all your data</small></div><button class="btn sm" data-act="backup">${ic("download")} Backup</button></div>
   <div class="set-row"><div class="grow"><b>Restore from backup</b><small>Replaces everything with the backup file</small></div><button class="btn sm" data-act="restore">${ic("upload")} Restore</button></div>
   <div class="set-row"><div class="grow"><b>Erase all data</b><small>Removes users, departments and assets</small></div><button class="btn sm danger" data-act="reset">${ic("trash")} Erase</button></div></div></div></div>`;
@@ -549,6 +552,19 @@ const A = {
   "export-issuance": () => download("export/issuance", "MyInventory_Issuance_Master.xlsx"), "export-assets": () => download("export/assets", "MyInventory_Assets.xlsx"), "export-users": () => download("export/users", "MyInventory_Users.xlsx"),
   import: () => $("#file-import").click(), backup: () => download("backup", `MyInventory_backup_${new Date().toISOString().slice(0, 10)}.db`), restore: () => $("#file-restore").click(),
   reset: () => { openForm("Erase all data", "This permanently deletes every user, department and asset. Type RESET to confirm.", [{ k: "confirm", label: "Type RESET", full: 1, req: 1 }], {}, async d => { await api("POST", "reset", d); toast("All data erased"); await refresh(); }, "Erase everything"); },
+  "u-markleft": async () => { const n = usel.size; if (!await confirmBox({ title: `Mark ${n} user(s) as left?`, msg: "They move to <b>Former Users</b>. Equipment they hold stays assigned until you collect it.", ok: "Mark as left" })) return; await api("POST", "bulk-users", { action: "status", ids: [...usel], status: "Inactive" }); toast(n + " moved to Former Users"); await refresh(true); },
+  "u-reinstate": async () => { const n = usel.size; await api("POST", "bulk-users", { action: "status", ids: [...usel], status: "Active" }); toast(n + " reinstated"); await refresh(true); },
+  "u-left": async el => { const u = DATA.users.find(x => x.id == el.dataset.id); if (!await confirmBox({ title: "Mark as left company?", msg: `<b>${esc(u.name)}</b> moves to <b>Former Users</b>.` + (u.asset_count ? `<br><br>They still hold <b>${u.asset_count}</b> item(s) — remember to collect them.` : ""), ok: "Mark as left" })) return; await api("POST", "bulk-users", { action: "status", ids: [u.id], status: "Inactive" }); toast(u.name + " moved to Former Users"); await refresh(true); },
+  "u-rejoin": async el => { await api("POST", "bulk-users", { action: "status", ids: [+el.dataset.id], status: "Active" }); toast("User reinstated"); await refresh(true); },
+  "check-update": async el => {
+    const b = $$('[data-act="check-update"]'); b.forEach(x => x.classList.add("spin"));
+    let r; try { r = await api("GET", "check-update"); } catch (e) { r = { error: e.message }; }
+    b.forEach(x => x.classList.remove("spin"));
+    if (r.error) return toast(r.error, "err");
+    if (r.up_to_date) { b.forEach(x => x.classList.remove("has-upd")); return toast(`You're up to date — v${r.current} is the latest.`); }
+    b.forEach(x => x.classList.add("has-upd"));
+    if (await confirmBox({ title: `Update available: v${r.latest}`, msg: `You have <b>v${r.current}</b>. ${r.published ? `Released ${esc(r.published)}.` : ""}<br><br>Download the new installer and run it — it upgrades in place and keeps your data.`, ok: "Download" })) { try { await api("POST", "open-url", { url: r.download }); } catch { window.open(r.download, "_blank", "noopener"); } }
+  },
   "u-selall": () => { (DATA.users || []).forEach(r => usel.add(r.id)); $$(".u-ck").forEach(c => c.checked = true); ubulk(); },
   "u-clear": () => { usel.clear(); $$(".u-ck").forEach(c => c.checked = false); ubulk(); },
   "u-export": () => download("export/users?ids=" + [...usel].join(","), "MyInventory_Users_selected.xlsx"),
