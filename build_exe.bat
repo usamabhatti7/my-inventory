@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-echo ===== MyInventory v1.5 build =====
+echo ===== MyInventory v1.6 build =====
 echo [1/3] Installing build tools...
 python -m pip install --upgrade pip pyinstaller openpyxl || goto :err
 echo [2/3] Building MyInventory.exe...
@@ -14,7 +14,7 @@ if exist %ISCC% (
   echo [3/3] Building installer...
   %ISCC% installer.iss || goto :err
   echo.
-  echo DONE.  Give people:  dist\MyInventory_Setup_v1.5.exe
+  echo DONE.  Give people:  dist\MyInventory_Setup_v1.6.exe
   echo        ^(portable copy without installing: dist\MyInventory.exe^)
 ) else (
   echo.

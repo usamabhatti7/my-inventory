@@ -1,19 +1,18 @@
 <div align="center">
 
-<img src="assets/logo.png" alt="MyInventory logo" width="120">
+<img src="assets/banner.svg" alt="MyInventory - modern IT asset management for Windows" width="100%">
 
-# MyInventory
+<p>
+  <b>Track laptops, desktops, Macs, keyboards, mice, monitors, phones and more.</b><br>
+  Issue, transfer and return equipment, print signed handover forms,<br>
+  and keep your Device Issuance Master Sheet always up to date.
+</p>
 
-### Modern IT asset management for Windows — know exactly who has what.
+<a href="https://github.com/usamabhatti7/my-inventory/releases/latest/download/MyInventory_Setup.exe">
+  <img src="assets/download.svg" alt="Download for Windows" width="380">
+</a>
 
-Track laptops, desktops, Macs, keyboards, mice, monitors, phones and more.<br>
-Issue, transfer and return equipment, print signed handover forms, and keep your Device Issuance Master Sheet always up to date.
-
-<br>
-
-[![Download for Windows](https://img.shields.io/badge/%E2%AC%87%20%20Download%20for%20Windows-MyInventory%20Setup-4f46e5?style=for-the-badge)](https://github.com/usamabhatti7/my-inventory/releases/latest/download/MyInventory_Setup.exe)
-
-<sub>Windows 10 / 11 · 64-bit · free · works offline · [all releases](https://github.com/usamabhatti7/my-inventory/releases)</sub>
+<sub>Windows 10 / 11 · 64-bit · free · works offline · <a href="https://github.com/usamabhatti7/my-inventory/releases">all releases</a></sub>
 
 <br>
 
@@ -25,10 +24,11 @@ Issue, transfer and return equipment, print signed handover forms, and keep your
 
 </div>
 
----
+<img src="assets/divider.svg" alt="" width="100%" height="4">
 
 <p align="center">
-  <img src="docs/screenshots/dashboard.png" alt="MyInventory dashboard" width="900">
+  <img src="docs/tour.gif" alt="MyInventory animated tour: dashboard, issuance sheet, assets, users, search, themes" width="900"><br>
+  <sub>A quick tour: dashboard, issuance sheet, assets, users, type-to-search pickers and themes</sub>
 </p>
 
 ## ✨ Why MyInventory?
@@ -142,8 +142,8 @@ This produces `dist\MyInventory_Setup_vX.Y.exe` (installer) and `dist\MyInventor
 **Publish a release on GitHub** — push a version tag and the included workflow builds the installer and attaches it to a new Release (this is what powers the download button above):
 
 ```bash
-git tag -a v1.5 -m "MyInventory v1.5"
-git push origin v1.5
+git tag -a v1.6 -m "MyInventory v1.6"
+git push origin v1.6
 ```
 
 <details>

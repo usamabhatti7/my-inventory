@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.6
+- **Animated README**: animated banner (floating logo, drifting colour glow, rotating taglines), pulsing shine-sweep download button, animated divider and an auto-playing app tour GIF.
+- Screenshots refreshed.
+
 ## v1.5
 - **README rebuilt** in standard GitHub style: logo, badges, one-click **Download for Windows** button, screenshots, feature table, install guide, build guide.
 - Releases now also publish a fixed-name `MyInventory_Setup.exe` so the download button always points at the newest installer.
