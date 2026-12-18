@@ -18,7 +18,7 @@ const P = {
   palette: '<path d="M12 3a9 9 0 100 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.3A3.7 3.7 0 0021 10.7C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/>',
   chevup: '<path d="M6 15l6-6 6 6"/>', updown: '<path d="M8 9l4-4 4 4M8 15l4 4 4-4"/>',
   moon: '<path d="M21 13A9 9 0 1111 3a7 7 0 0010 10z"/>', print: '<path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z"/>',
-  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>', alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>', redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/>', alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>',
   laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 20h20"/>', monitor: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 21h8M12 16v5"/>',
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
   mouse: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/>',
@@ -48,9 +48,29 @@ function ago(ts) {
   if (s < 60) return "just now"; if (s < 3600) return Math.floor(s / 60) + " min ago"; if (s < 86400) return Math.floor(s / 3600) + " h ago";
   if (s < 172800) return "yesterday"; return t.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
+/* ============ undo / redo (v2.1) ============ */
+let HIST = { undo: null, redo: null }, undoOffer = 0, histBusy = false, drawerRef = null;
+const clip = s => s.length > 70 ? s.slice(0, 69) + "…" : s;
+function paintHist() {
+  [["undo", "undobtn", "Undo", "Ctrl+Z"], ["redo", "redobtn", "Redo", "Ctrl+Y"]].forEach(([k, id, name, key]) => {
+    const b = $("#" + id); if (!b) return; if (!b.firstChild) b.innerHTML = ic(k); b.disabled = !HIST[k];
+    b.title = HIST[k] ? `${name}: ${clip(HIST[k])} (${key})` : `Nothing to ${k}`;
+  });
+}
+async function loadHist() { try { const r = await fetch("/api/history"); if (r.ok) HIST = await r.json(); } catch { } paintHist(); }
+async function stepHist(which) {
+  if (histBusy) return; if (!HIST[which]) { toast("Nothing to " + which, "err"); return; }
+  histBusy = true;
+  try {
+    const r = await api("POST", which); undoOffer = 0; await loadHist(); await refresh(true);
+    if (drawerRef && $("#drawer-wrap").classList.contains("open")) { try { await (drawerRef[0] === "user" ? openUser(drawerRef[1]) : openAsset(drawerRef[1])); } catch { closeDrawer(); } }
+    toast((which === "undo" ? "Undone: " : "Redone: ") + clip(r.label), "ok");
+  } finally { histBusy = false; }
+}
 async function api(method, url, body, raw) {
   const r = await fetch("/api/" + url, { method, headers: { "Content-Type": raw ? "application/octet-stream" : "application/json" }, body: raw || (body ? JSON.stringify(body) : undefined) });
   if (!r.ok) { const e = await r.json().catch(() => ({ error: r.statusText })); throw Object.assign(new Error(e.error), { status: r.status }); }
+  if (method !== "GET" && !/^(undo|redo|settings|open-url|open-github|restore)/.test(url)) { undoOffer = Date.now(); loadHist(); }
   return (r.headers.get("content-type") || "").includes("json") ? r.json() : r.blob();
 }
 async function download(url, name) {
@@ -58,8 +78,9 @@ async function download(url, name) {
   catch (e) { toast(e.message, "err"); }
 }
 function toast(msg, type = "ok") {
-  const t = document.createElement("div"); t.className = "toast " + type; t.innerHTML = ic(type === "err" ? "alert" : "check") + `<span>${esc(msg)}</span>`;
-  $("#toasts").appendChild(t); setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 300); }, type === "err" ? 5000 : 2600);
+  const offer = type === "ok" && Date.now() - undoOffer < 4000; if (offer) undoOffer = 0;   // first confirmation after a change carries the Undo button
+  const t = document.createElement("div"); t.className = "toast " + type; t.innerHTML = ic(type === "err" ? "alert" : "check") + `<span>${esc(msg)}</span>` + (offer ? `<button class="tact" data-act="undo">Undo</button>` : "");
+  $("#toasts").appendChild(t); setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 300); }, type === "err" ? 5000 : offer ? 6500 : 2600);
 }
 function countUp(el, to, dur = 900) {
   const t0 = performance.now(); (function f(t) { const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3); el.textContent = Math.round(to * e).toLocaleString(); if (p < 1) requestAnimationFrame(f); })(t0);
@@ -113,7 +134,7 @@ async function refresh(keepScroll) { const y = $("#view").scrollTop; await loadB
 function openModal(html, small) { const m = $("#modal"); m.className = small ? "sm" : ""; m.innerHTML = html; $("#modal-wrap").classList.add("open"); setTimeout(() => { const f = $("input:not([type=hidden]),select,textarea", m); f && f.focus(); }, 120); }
 function closeModal() { if (typeof closeCombo === "function") closeCombo(false); $("#modal-wrap").classList.remove("open"); }
 function openDrawer(html) { $("#drawer").innerHTML = html; $("#drawer-wrap").classList.add("open"); }
-function closeDrawer() { $("#drawer-wrap").classList.remove("open"); }
+function closeDrawer() { drawerRef = null; $("#drawer-wrap").classList.remove("open"); }
 function confirmBox({ title, msg, ok = "Confirm", danger }) {
   return new Promise(res => {
     openModal(`<h2>${esc(title)}</h2><p class="sub">${msg}</p><div class="modal-foot"><button class="btn" id="c-no">Cancel</button><button class="btn ${danger ? "danger" : "primary"}" id="c-yes">${esc(ok)}</button></div>`, true);
@@ -302,7 +323,7 @@ function specTiles(a) {
   return t.length ? `<div class="spec-grid">${t.map(([i, k, v, w]) => `<div class="spec${w ? " wide" : ""}"><span class="si">${ic(i, 16)}</span><div><small>${k}</small><b>${esc(v)}</b></div></div>`).join("")}</div>` : "";
 }
 async function openUser(id) {
-  lastUser = id; const [u, hist] = [await api("GET", "employees/" + id), await api("GET", `log?employee_id=${id}&limit=8`)];
+  lastUser = id; drawerRef = ["user", id]; const [u, hist] = [await api("GET", "employees/" + id), await api("GET", `log?employee_id=${id}&limit=8`)];
   const lines = u.assets.map((a, i) => {
     const sub = [["Serial", a.serial], ["MAC", a.mac], ["Issued", a.assigned_date], ["Warranty", a.warranty_until], ["Ownership", a.ownership]].filter(x => x[1]);
     return `<div class="asset-card" style="--i:${i}"><div class="ac-top"><input type="checkbox" class="ac-ck" data-id="${a.id}" title="Select for transfer"><span class="ci">${ic(catIcon(a.category))}</span><div class="meta" data-act="open-asset" data-id="${a.id}" title="Open asset"><b>${esc(a.category)} <span class="tag">${esc(a.tag)}</span></b><small>${esc(a.model || "—")}</small></div>${badge(a.status)}<button class="ibtn" title="Return to stock" data-act="ret-user" data-id="${a.id}">${ic("undo")}</button></div>${specTiles(a)}${sub.length ? `<div class="ac-sub">${sub.map(([k, v]) => `<span><small>${k}</small> ${esc(v)}</span>`).join("")}</div>` : ""}</div>`;
@@ -330,6 +351,7 @@ async function transferEquipment(fromId, ids) {
     async d => { const r = await api("POST", `employees/${fromId}/transfer`, { to: +d.to, asset_ids: list.map(a => a.id) }); toast(`${r.n} item(s) moved to ${r.to}`); usel.clear(); await refresh(true); if ($("#drawer-wrap.open")) openUser(fromId); }, "Transfer");
 }
 async function openAsset(id) {
+  drawerRef = ["asset", id];
   const [a, hist] = [await api("GET", "assets/" + id), await api("GET", `log?asset_id=${id}&limit=50`)];
   const kv = [["Category", a.category], ["Model", a.model], ["Serial", a.serial], ["MAC", a.mac], ["CPU", a.cpu], ...(() => { const s = splitSpec(a.ram_storage); return s.ram || s.rom ? [["RAM", s.ram], ["ROM / Storage", s.rom]] : [["Storage + Memory", a.ram_storage]]; })(), ["Display", a.display], ["Ownership", a.ownership], ["Purchased", a.purchase_date], ["Warranty until", a.warranty_until], ["Issued on", a.assigned_date], ["Notes", a.notes]].filter(x => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
   openDrawer(`<div class="dr-head"><span class="avatar" style="background:var(--grad);width:54px;height:54px">${ic(catIcon(a.category), 24)}</span><div><h2>${esc(a.tag)}</h2><p>${esc(a.model || a.category)}</p></div></div>
@@ -351,7 +373,7 @@ function printUser(u) {
 /* ============ views ============ */
 const VIEWS = {};
 const dot = (c, i) => `<span class="dot" style="background:${c}">${ic(i, 16)}</span>`;
-const ACT_STYLE = a => /delet/i.test(a) ? ["#ef4444", "trash"] : /Issued|Transfer/.test(a) ? ["#10b981", "userplus"] : /Return/.test(a) ? ["#3b82f6", "undo"] : /added/i.test(a) ? ["#6366f1", "plus"] : /Import/.test(a) ? ["#06b6d4", "upload"] : ["#8b5cf6", "edit"];
+const ACT_STYLE = a => /^(Undo|Redo)$/.test(a) ? ["#f59e0b", a === "Undo" ? "undo" : "redo"] : /delet/i.test(a) ? ["#ef4444", "trash"] : /Issued|Transfer/.test(a) ? ["#10b981", "userplus"] : /Return/.test(a) ? ["#3b82f6", "undo"] : /added/i.test(a) ? ["#6366f1", "plus"] : /Import/.test(a) ? ["#06b6d4", "upload"] : ["#8b5cf6", "edit"];
 
 VIEWS.dashboard = async () => {
   const d = await api("GET", "dashboard"), v = $("#view"), h = new Date().getHours();
@@ -587,6 +609,7 @@ VIEWS.appearance = async () => {
 
 /* ============ actions ============ */
 const A = {
+  undo: () => stepHist("undo"), redo: () => stepHist("redo"),
   github: async (el, e) => { e.preventDefault(); try { await api("POST", "open-github"); } catch { window.open(GITHUB, "_blank", "noopener"); } },
   closemodal: closeModal, closedrawer: closeDrawer, closepalette: () => $("#palette-wrap").classList.remove("open"),
   palette: openPalette, theme: () => { TH.mode = effMode() === "dark" ? "light" : "dark"; applyTheme(true); saveTheme(); if (route === "appearance") VIEWS.appearance(); },
@@ -676,6 +699,11 @@ function palGo(i) { const x = palItems[i]; if (!x) return; $("#palette-wrap").cl
 function palKey(e) { if (e.key === "ArrowDown") { palSel = Math.min(palItems.length - 1, palSel + 1); palDraw(); e.preventDefault(); } else if (e.key === "ArrowUp") { palSel = Math.max(0, palSel - 1); palDraw(); e.preventDefault(); } else if (e.key === "Enter") palGo(palSel); }
 document.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
+  else if ((e.ctrlKey || e.metaKey) && !e.altKey && ["z", "y"].includes(e.key.toLowerCase())) {
+    if (e.target.closest && e.target.closest("input,textarea,select,[contenteditable]")) return;           // leave text-field undo alone
+    if ($("#modal-wrap").classList.contains("open") || $("#palette-wrap").classList.contains("open")) return;
+    e.preventDefault(); (e.key.toLowerCase() === "y" || e.shiftKey ? A.redo : A.undo)().catch(er => toast(er.message, "err"));
+  }
   else if (e.key === "Escape") { closeModal(); closeDrawer(); $("#palette-wrap").classList.remove("open"); }
 });
 
@@ -685,6 +713,7 @@ document.addEventListener("keydown", e => {
   applyTheme(false);
   $("#newmenu").innerHTML = [["new-asset", "box", "New asset"], ["new-user", "userplus", "New user"], ["new-dept", "building", "New department"], ["import", "upload", "Import Excel…"]].map(([a, i, l]) => `<button data-act="${a}">${ic(i)} ${l}</button>`).join("");
   route = (location.hash || "#dashboard").slice(1); if (!PAGES[route]) route = "dashboard";
+  loadHist();
   try { await loadBoot(); await go(route); } catch (e) { document.body.insertAdjacentHTML("beforeend", `<pre style="position:fixed;z-index:200;top:0;background:#fff;color:#b00;padding:20px">${esc(e.stack || e.message)}</pre>`); }
   await sleep(900); $("#splash").classList.add("out");
   setInterval(() => fetch("/api/ping").catch(() => { }), 8000); fetch("/api/ping");

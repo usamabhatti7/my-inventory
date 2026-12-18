@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.1 - Undo / Redo
+- **Undo and Redo for every data change.** Returned a laptop by mistake? Press **Undo**. Works for issue, return, transfer, edit, delete, bulk actions, Excel import and even *Reset all data*, and each action is one step (a transfer of 12 items undoes in one go).
+- **Three ways to use it**: the new ↶ ↷ buttons in the top bar (the tooltip names the exact action, e.g. *Undo: Returned — LAP-0020 returned by Muhammad Ahmad*), an **Undo** button on the confirmation toast, and the shortcuts <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> (also <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>). Shortcuts are ignored while you type in a text box, so normal text undo still works.
+- **The audit trail is never rewritten.** An undo adds an *Undo* entry (and a redo adds a *Redo* entry) to the Activity log and to the history of the affected asset or user, so you can always see what happened.
+- Item and user IDs, asset tags and issue dates come back exactly as they were. Making a new change after an undo clears the redo list, as in any editor.
+- Keeps the last 50 steps for the session. History is held in memory only, is cleared when the app closes or when a backup is restored, and appearance settings are not part of undo.
+- Covered by a new automated test, `tools/test_undo.py` (26 checks).
+
 ## v2.0 - Security release
 Full security audit of the app, installer and release pipeline (report: `docs/SECURITY_AUDIT_v2.0.md`). No features were removed and your data is untouched; upgrading in place keeps everything.
 - **Session security rebuilt.** The old session token was embedded in the page served to anyone who could reach the local port. The app now opens with a one-time launch code that is swapped for an `HttpOnly`, `SameSite=Strict` session cookie. Nothing secret is ever present in page HTML or JavaScript, and every request is checked in constant time.

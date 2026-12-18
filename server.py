@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 APP_NAME = "MyInventory"
-VERSION = "2.0"
+VERSION = "2.1"
 GITHUB_URL = "https://github.com/usamabhatti7"
 MAX_JSON = 2 * 1024 * 1024          # largest accepted JSON request body
 MAX_UPLOAD = 64 * 1024 * 1024       # largest accepted Excel import / backup restore
@@ -488,6 +488,57 @@ def reset_all(c):
     for t in ("log", "assets", "employees", "departments"): c.execute(f"DELETE FROM {t}")
     log(c, "Reset", "All data cleared")
 
+# ---------------------------------------------------------------- undo / redo (v2.1)
+UNDO_TABLES = ("departments", "categories", "employees", "assets")      # parents first; the activity log is never rolled back
+MAX_UNDO, MAX_UNDO_ROWS = 50, 300_000
+UNTRACKED = {"/api/undo", "/api/redo", "/api/restore", "/api/settings", "/api/open-url", "/api/open-github", "/api/check-update"}
+FALLBACK_LABEL = {"/api/reset": "Reset all data"}
+
+class History:
+    """Snapshot-based undo/redo of inventory data. Lives in memory for the session; the Activity log stays append-only."""
+    def __init__(self): self.lock = threading.RLock(); self.undo = []; self.redo = []
+    def clear(self):
+        with self.lock: self.undo.clear(); self.redo.clear()
+    @staticmethod
+    def capture(c):
+        out = []
+        for t in UNDO_TABLES:
+            cur = c.execute(f"SELECT * FROM {t} ORDER BY id")
+            out.append((t, tuple(d[0] for d in cur.description), tuple(tuple(r) for r in cur.fetchall())))
+        return tuple(out)
+    @staticmethod
+    def apply(c, snap):
+        for t in reversed(UNDO_TABLES): c.execute(f"DELETE FROM {t}")                 # children first
+        for t, cols, data in snap:
+            if data: c.executemany(f"INSERT INTO {t}({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", data)
+    @staticmethod
+    def describe(c, mark, path):
+        new = c.execute("SELECT action,detail,asset_id,employee_id FROM log WHERE id>? ORDER BY id", (mark,)).fetchall()
+        if not new: return FALLBACK_LABEL.get(path, "Change"), None
+        label = f"{new[0]['action']} \u2014 {new[0]['detail']}" + (f" (+{len(new) - 1} more)" if len(new) > 1 else "")
+        ref = next(((r["asset_id"], r["employee_id"]) for r in new if r["asset_id"] or r["employee_id"]), None)
+        return label, ref
+    def push(self, snap, label, ref):
+        with self.lock:
+            self.undo.append({"snap": snap, "label": label, "ref": ref}); self.redo.clear()
+            while len(self.undo) > MAX_UNDO or (len(self.undo) > 1 and sum(len(r) for e in self.undo for _, _, r in e["snap"]) > MAX_UNDO_ROWS): self.undo.pop(0)
+    def step(self, c, which):
+        with self.lock:
+            src, dst = (self.undo, self.redo) if which == "undo" else (self.redo, self.undo)
+            if not src: raise ApiError(f"Nothing to {which}", 409)
+            e = src[-1]; current = self.capture(c)
+            self.apply(c, e["snap"])
+            a, emp = e["ref"] or (None, None)
+            log(c, "Undo" if which == "undo" else "Redo", ("Undid: " if which == "undo" else "Redid: ") + e["label"], a, emp)
+            src.pop(); dst.append({"snap": current, "label": e["label"], "ref": e["ref"]})
+            return {"ok": True, "label": e["label"], **self.status()}
+    def status(self):
+        with self.lock:
+            return {"undo": self.undo[-1]["label"] if self.undo else None, "redo": self.redo[-1]["label"] if self.redo else None,
+                    "undo_count": len(self.undo), "redo_count": len(self.redo)}
+
+HISTORY = History()
+
 # ---------------------------------------------------------------- HTTP
 class Handler(BaseHTTPRequestHandler):
     token = ""; boot_code = None; boot_exp = 0; port = 0
@@ -552,11 +603,17 @@ class Handler(BaseHTTPRequestHandler):
             raw = self._body(MAX_UPLOAD if path in ("/api/import", "/api/restore") else MAX_JSON) if method in ("POST", "PUT") else b""
             body = {}
             if raw and raw[:1] in (b"{", b"[") and "json" in (self.headers.get("Content-Type") or ""): body = json.loads(raw)
-            c = conn()
+            c = conn(); track = method != "GET" and path not in UNTRACKED
             try:
-                res = self._api(c, method, path, q, body, raw)
-                try: c.commit()
-                except sqlite3.ProgrammingError: pass
+                with HISTORY.lock:
+                    before = HISTORY.capture(c) if track else None
+                    mark = c.execute("SELECT COALESCE(MAX(id),0) FROM log").fetchone()[0] if track else 0
+                    res = self._api(c, method, path, q, body, raw)
+                    entry = None
+                    if track and HISTORY.capture(c) != before: entry = (before,) + HISTORY.describe(c, mark, path)
+                    try: c.commit()
+                    except sqlite3.ProgrammingError: pass
+                    if entry: HISTORY.push(*entry)
             except Exception:
                 try: c.rollback()
                 except sqlite3.ProgrammingError: pass
@@ -590,6 +647,8 @@ class Handler(BaseHTTPRequestHandler):
             if m == "PUT": put_settings(c, body); return {"ok": True}
             return get_settings(c)
         if r == "check-update": return check_update()
+        if r == "history" and m == "GET": return HISTORY.status()
+        if r in ("undo", "redo") and m == "POST": return HISTORY.step(c, r)
         if r == "open-url" and m == "POST":
             pu = urlparse(str(body.get("url", "")))
             if not (pu.scheme == "https" and pu.hostname == "github.com" and not pu.username and pu.path.startswith("/usamabhatti7/") and ".." not in pu.path):
@@ -684,7 +743,7 @@ class Handler(BaseHTTPRequestHandler):
             kind = p[1] if len(p) > 1 else "assets"
             return (export_xlsx(c, kind, q), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", {})
         if r == "backup": return (backup_bytes(), "application/octet-stream", {})
-        if r == "restore" and m == "POST": c.close(); restore_bytes(raw); return {"ok": True}
+        if r == "restore" and m == "POST": c.close(); restore_bytes(raw); HISTORY.clear(); return {"ok": True}
         if r == "reset" and m == "POST":
             if body.get("confirm") != "RESET": raise ApiError("Type RESET to confirm")
             snapshot(".before_reset"); reset_all(c); return {"ok": True}

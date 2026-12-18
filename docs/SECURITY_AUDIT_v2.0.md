@@ -33,5 +33,8 @@ All SQL is parameterised (no SQL injection found). Every dynamic value in the UI
 4. **Unsigned installer** (MI-06). Windows SmartScreen will warn until it is signed.
 5. **`style-src 'unsafe-inline'`** remains because the UI uses inline `style` attributes. Scripts are fully locked down.
 
+## v2.1 addendum (undo / redo)
+The new `/api/undo`, `/api/redo` and `/api/history` endpoints sit behind the same session-cookie, `Host` and `Origin` checks as every other endpoint. Undo snapshots are kept in process memory only (never written to disk), are capped at 50 steps and 300,000 rows, and are discarded when the app closes. They hold the same employee and asset data as the database, so the residual-risk notes above apply unchanged. The activity log is excluded from rollback, so an undo cannot be used to erase the audit trail.
+
 ## Re-test
-Run `python tools/security_check.py`. It starts a throwaway server with a temporary database and probes every fixed finding above (27 checks, all passing for v2.0).
+Run `python tools/security_check.py`. It starts a throwaway server with a temporary database and probes every fixed finding above (27 checks, all passing for v2.0 and v2.1).
