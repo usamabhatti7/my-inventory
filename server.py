@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 APP_NAME = "MyInventory"
-VERSION = "1.8"
+VERSION = "1.9"
 GITHUB_URL = "https://github.com/usamabhatti7"
 
 def resource(*p):

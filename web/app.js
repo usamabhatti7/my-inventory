@@ -28,6 +28,7 @@ const P = {
   printer: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>', square: '<rect x="4" y="6" width="16" height="12" rx="2"/>',
   apple: '<path d="M12 7c1-2 3-2.5 3-2.5 0 2-1 3-3 3.5"/><path d="M8 9c-2 0-4 2-3.5 6 .5 3 2.5 6 4.5 5.5 1-.3 1.5-.7 3-.7s2 .4 3 .7c2 .5 4-2.5 4.5-5.5.5-4-1.5-6-3.5-6-1.5 0-2.5 1-4 1S9.5 9 8 9z"/>',
   userx: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 3-6 6.5-6 1.5 0 2.8.4 3.9 1.1M17 9l5 5M22 9l-5 5"/>', refresh: '<path d="M21 12a9 9 0 01-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0115.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
+  cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>', ram: '<rect x="2" y="6" width="20" height="9" rx="1.5"/><path d="M6 9.5v2M10 9.5v2M14 9.5v2M18 9.5v2M5 15v3M9 15v3M15 15v3M19 15v3"/>',
   userplus: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 3-6 6.5-6 1.5 0 2.800.4 3.900 1.100M19 8v6M16 11h6"/>',
   link: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.700-5.700l-1 1M14 10a4 4 0 00-5.700 0l-3 3a4 4 0 005.700 5.700l1-1"/>',
   shield: '<path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>', refresh: '<path d="M21 12a9 9 0 11-3-6.700M21 4v5h-5"/>',
@@ -264,19 +265,64 @@ function deleteDept(d) {
 
 /* ============ drawers ============ */
 let lastUser = 0;
+
+// Split the free-text "Storage + Memory" field (e.g. "16 GB RAM | 512 GB SSD", "8GB/256GB", "512GB NVMe 16GB DDR4") into RAM and ROM (storage).
+function splitSpec(str) {
+  const out = { ram: "", rom: "" }; if (!str) return out;
+  const toGB = (n, u) => +n * (/^t/i.test(u) ? 1024 : /^m/i.test(u) ? 1 / 1024 : 1);
+  const fmt = (n, u) => `${(+n)} ${u.toUpperCase()}`;
+  const re = /(\d+(?:\.\d+)?)\s*(TB|GB|MB)\b([^|/+,;&]*?)(?=\s*\d+(?:\.\d+)?\s*(?:TB|GB|MB)\b|[|/+,;&]|$)/gi;
+  const found = []; let m;
+  const text = String(str);
+  // also catch "RAM 16GB" / "SSD 512GB" (keyword before the size)
+  const pre = /(ram|memory|ddr\d?|ssd|hdd|nvme|rom|storage|emmc)[^\d|/+,;&]{0,8}(\d+(?:\.\d+)?)\s*(TB|GB|MB)\b/gi;
+  while ((m = re.exec(text))) found.push({ n: m[1], u: m[2], tail: m[3] || "", gb: toGB(m[1], m[2]), idx: m.index, len: m[0].length });
+  const kind = s => /ram|memory|ddr|unified|lpddr/i.test(s) ? "ram" : /ssd|hdd|nvme|rom|storage|emmc|m\.?2|sata|flash|disk|fusion/i.test(s) ? "rom" : "";
+  found.forEach(f => {
+    f.k = kind(f.tail);
+    if (!f.k) { const st = Math.max(0, f.idx - 14), before = text.slice(st, f.idx); const pm = before.match(/(ram|memory|ddr\d?|ssd|hdd|nvme|rom|storage|emmc)[^\d|/+,;&]{0,8}$/i); if (pm && !found.some(p => p !== f && p.idx + p.len > st + pm.index)) { f.k = kind(pm[1]); f.tail = pm[1] + " " + f.tail; } }
+  });
+  const un = found.filter(f => !f.k);
+  if (un.length) {
+    const have = new Set(found.filter(f => f.k).map(f => f.k));
+    if (un.length === 1 && have.size === 1) un[0].k = have.has("ram") ? "rom" : "ram";
+    else if (un.length === 1) un[0].k = un[0].gb >= 128 ? "rom" : "ram";
+    else { const s = [...un].sort((a, b) => a.gb - b.gb); s[0].k = "ram"; s.slice(1).forEach(x => x.k = "rom"); }
+  }
+  const pick = k => { const fs = found.filter(f => f.k === k); if (!fs.length) return ""; return fs.map(f => { const extra = (f.tail.match(/ddr\d?[a-z]*|lpddr\w*|nvme|ssd|hdd|emmc|sata|m\.?2/gi) || []).filter((v, i, a) => a.indexOf(v) === i).map(v => /^nvme$/i.test(v) ? "NVMe" : v.toUpperCase()).join(" "); return fmt(f.n, f.u) + (extra ? ` ${extra}` : ""); }).join(" + "); };
+  out.ram = pick("ram"); out.rom = pick("rom");
+  return out;
+}
+function specTiles(a) {
+  const sp = splitSpec(a.ram_storage), t = [];
+  if (a.cpu) t.push(["cpu", "Processor", a.cpu, 1]);
+  if (sp.ram) t.push(["ram", "RAM", sp.ram]);
+  if (sp.rom) t.push(["drive", "ROM / Storage", sp.rom]);
+  if (!sp.ram && !sp.rom && a.ram_storage) t.push(["ram", "Memory / Storage", a.ram_storage, 1]);
+  if (a.display) t.push(["monitor", "Display", a.display]);
+  return t.length ? `<div class="spec-grid">${t.map(([i, k, v, w]) => `<div class="spec${w ? " wide" : ""}"><span class="si">${ic(i, 16)}</span><div><small>${k}</small><b>${esc(v)}</b></div></div>`).join("")}</div>` : "";
+}
 async function openUser(id) {
-  lastUser = id; const u = await api("GET", "employees/" + id);
-  const lines = u.assets.map((a, i) => `<div class="asset-line" style="--i:${i}"><span class="ci">${ic(catIcon(a.category))}</span><div class="meta"><b>${esc(a.category)} <span class="tag">${esc(a.tag)}</span></b><small>${esc([a.model, a.cpu, a.ram_storage].filter(Boolean).join(" · ") || "—")}</small></div>${badge(a.status)}<button class="ibtn" title="Return to stock" data-act="ret-user" data-id="${a.id}">${ic("undo")}</button></div>`).join("");
+  lastUser = id; const [u, hist] = [await api("GET", "employees/" + id), await api("GET", `log?employee_id=${id}&limit=8`)];
+  const lines = u.assets.map((a, i) => {
+    const sub = [["Serial", a.serial], ["MAC", a.mac], ["Issued", a.assigned_date], ["Warranty", a.warranty_until], ["Ownership", a.ownership]].filter(x => x[1]);
+    return `<div class="asset-card" style="--i:${i}"><div class="ac-top"><span class="ci">${ic(catIcon(a.category))}</span><div class="meta" data-act="open-asset" data-id="${a.id}" title="Open asset"><b>${esc(a.category)} <span class="tag">${esc(a.tag)}</span></b><small>${esc(a.model || "—")}</small></div>${badge(a.status)}<button class="ibtn" title="Return to stock" data-act="ret-user" data-id="${a.id}">${ic("undo")}</button></div>${specTiles(a)}${sub.length ? `<div class="ac-sub">${sub.map(([k, v]) => `<span><small>${k}</small> ${esc(v)}</span>`).join("")}</div>` : ""}</div>`;
+  }).join("");
+  const comp = u.assets.filter(a => ["Desktop", "Laptop", "Mac"].includes(a.category)).length;
+  const since = u.assets.map(a => a.assigned_date).filter(Boolean).sort()[0] || "";
+  const kv = [["Employee ID", u.emp_code], ["Department", u.department], ["Designation", u.designation], ["Location", u.location], ["Email", u.email ? `<a href="mailto:${esc(u.email)}">${esc(u.email)}</a>` : ""], ["Phone", u.phone ? `<a href="tel:${esc(u.phone)}">${esc(u.phone)}</a>` : ""], ["Added", (u.created || "").slice(0, 10)]].map(([k, v]) => `<dt>${k}</dt><dd>${v ? (k === "Email" || k === "Phone" ? v : esc(v)) : "—"}</dd>`).join("");
   openDrawer(`<div class="dr-head">${avatar(u.name)}<div><h2>${esc(u.name)}</h2><p>${esc(u.designation || "—")} · ${esc(u.department || "No department")}</p></div></div>
   ${badge(u.status)}
   <div class="dr-acts"><button class="btn primary sm" data-act="issue-to" data-id="${id}">${ic("plus")} Issue asset</button><button class="btn sm" data-act="print-user" data-id="${id}">${ic("print")} Issuance form</button><button class="btn sm" data-act="edit-user" data-id="${id}">${ic("edit")} Edit</button><button class="btn sm danger" data-act="del-user" data-id="${id}">${ic("trash")} Delete</button></div>
-  <dl class="kv"><dt>Employee ID</dt><dd>${esc(u.emp_code || "—")}</dd><dt>Location</dt><dd>${esc(u.location || "—")}</dd><dt>Email</dt><dd>${esc(u.email || "—")}</dd><dt>Phone</dt><dd>${esc(u.phone || "—")}</dd></dl>
-  <div class="dr-sec">Equipment held (${u.assets.length})</div>${lines || '<div class="empty" style="padding:26px">No equipment issued yet.</div>'}`);
+  <div class="u-stats"><div><b>${u.assets.length}</b><small>Items held</small></div><div><b>${comp}</b><small>Computers</small></div><div><b>${esc(since || "—")}</b><small>Holding since</small></div></div>
+  <dl class="kv">${kv}</dl>
+  <div class="dr-sec">Equipment held (${u.assets.length})</div>${lines || '<div class="empty" style="padding:26px">No equipment issued yet.</div>'}
+  <div class="dr-sec">Recent activity</div><div class="timeline">${hist.map(h => `<div class="t"><b>${esc(h.action)}</b> — ${esc(h.detail)}<br><small>${ago(h.ts)} · ${esc(h.ts)}</small></div>`).join("") || "<small>No activity yet</small>"}</div>`);
   window._user = u;
 }
 async function openAsset(id) {
   const [a, hist] = [await api("GET", "assets/" + id), await api("GET", `log?asset_id=${id}&limit=50`)];
-  const kv = [["Category", a.category], ["Model", a.model], ["Serial", a.serial], ["MAC", a.mac], ["CPU", a.cpu], ["Storage + Memory", a.ram_storage], ["Display", a.display], ["Ownership", a.ownership], ["Purchased", a.purchase_date], ["Warranty until", a.warranty_until], ["Issued on", a.assigned_date], ["Notes", a.notes]].filter(x => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
+  const kv = [["Category", a.category], ["Model", a.model], ["Serial", a.serial], ["MAC", a.mac], ["CPU", a.cpu], ...(() => { const s = splitSpec(a.ram_storage); return s.ram || s.rom ? [["RAM", s.ram], ["ROM / Storage", s.rom]] : [["Storage + Memory", a.ram_storage]]; })(), ["Display", a.display], ["Ownership", a.ownership], ["Purchased", a.purchase_date], ["Warranty until", a.warranty_until], ["Issued on", a.assigned_date], ["Notes", a.notes]].filter(x => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
   openDrawer(`<div class="dr-head"><span class="avatar" style="background:var(--grad);width:54px;height:54px">${ic(catIcon(a.category), 24)}</span><div><h2>${esc(a.tag)}</h2><p>${esc(a.model || a.category)}</p></div></div>
   ${badge(a.status)} ${a.employee_name ? `<a style="cursor:pointer;color:var(--brand);margin-left:8px" data-act="open-user" data-id="${a.employee_id}">→ ${esc(a.employee_name)}</a>` : ""}
   <div class="dr-acts"><button class="btn primary sm" data-act="assign" data-id="${id}">${ic("userplus")} ${a.employee_id ? "Transfer" : "Issue"}</button>${a.employee_id ? `<button class="btn sm" data-act="ret-asset" data-id="${id}">${ic("undo")} Return</button>` : ""}<button class="btn sm" data-act="edit-asset" data-id="${id}">${ic("edit")} Edit</button><button class="btn sm danger" data-act="del-asset" data-id="${id}">${ic("trash")} Delete</button></div>

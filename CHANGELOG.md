@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.9
+- **Richer user details**: clicking a user now shows summary tiles (items held, computers, holding since), full contact details (department, designation, location, clickable email and phone, date added) and a **Recent activity** timeline.
+- **Equipment cards with specs**: every item a user holds shows its Processor, **RAM**, **ROM / Storage** and Display, plus serial, MAC, issue date, warranty and ownership. Click an item to open the full asset.
+- The free-text *Storage + Memory* field is split automatically into RAM and ROM, understanding formats like `16 GB RAM | 512 GB SSD`, `8GB/256GB`, `256GB SSD / 8GB RAM` and `RAM 8GB, SSD 256GB`. The asset details panel shows the same split.
+
 ## v1.8
 - **Former Users section** (sidebar): everyone marked *Inactive / left company* moves out of Users into their own page, with a live count. History is kept; anyone who still holds equipment is flagged "Holds N", with a "Still holding equipment" filter to chase returns.
 - Quick actions: **Mark as left** (row icon or bulk) and **Reinstate** to bring someone back. Bulk bar on Former Users also supports move, export and delete.

@@ -146,8 +146,8 @@ This produces `dist\MyInventory_Setup_vX.Y.exe` (installer) and `dist\MyInventor
 **Publish a release on GitHub** — push a version tag and the included workflow builds the installer and attaches it to a new Release (this is what powers the download button above):
 
 ```bash
-git tag -a v1.8 -m "MyInventory v1.8"
-git push origin v1.8
+git tag -a v1.9 -m "MyInventory v1.9"
+git push origin v1.9
 ```
 
 <details>
