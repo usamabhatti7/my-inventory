@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.10
+- **Transfer equipment directly to another employee** instead of returning it to stock. Open a user and press **Transfer all** (or tick individual items first and it becomes **Transfer N selected**), then search and pick the new employee. Everything moves in one step, keeps its history (logged as *Transferred*) and gets a new issue date.
+- On **Former Users**, a row icon transfers all of a leaver's equipment to someone else in one click.
+
 ## v1.9
 - **Richer user details**: clicking a user now shows summary tiles (items held, computers, holding since), full contact details (department, designation, location, clickable email and phone, date added) and a **Recent activity** timeline.
 - **Equipment cards with specs**: every item a user holds shows its Processor, **RAM**, **ROM / Storage** and Display, plus serial, MAC, issue date, warranty and ownership. Click an item to open the full asset.

@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 APP_NAME = "MyInventory"
-VERSION = "1.9"
+VERSION = "1.10"
 GITHUB_URL = "https://github.com/usamabhatti7"
 
 def resource(*p):
@@ -578,6 +578,18 @@ class Handler(BaseHTTPRequestHandler):
                 return rows(c, sql + " ORDER BY e.name", a)
             if m == "GET": return {**(one(c, EMP_SQL + " WHERE e.id=?", (i,)) or (_ for _ in ()).throw(ApiError("Not found", 404))),
                                    "assets": rows(c, ASSET_SQL + " WHERE a.employee_id=? ORDER BY c.name,a.tag", (i,))}
+            if m == "POST" and sub == "transfer":
+                to = int(body.get("to") or 0)
+                if to == int(i): raise ApiError("Choose a different employee")
+                dest = one(c, "SELECT id,name FROM employees WHERE id=?", (to,))
+                if not dest: raise ApiError("Employee not found", 404)
+                src = one(c, "SELECT name FROM employees WHERE id=?", (i,))
+                if not src: raise ApiError("Employee not found", 404)
+                ids = [int(x) for x in body.get("asset_ids") or []]
+                held = rows(c, "SELECT id FROM assets WHERE employee_id=?", (i,))
+                todo = [h["id"] for h in held if not ids or h["id"] in ids]
+                for aid in todo: assign(c, aid, to)
+                return {"ok": True, "n": len(todo), "to": dest["name"]}
             if m == "POST": return {"id": save_employee(c, body)}
             if m == "PUT": return {"id": save_employee(c, body, i)}
             if m == "DELETE": delete_employee(c, i, q); return {"ok": True}
