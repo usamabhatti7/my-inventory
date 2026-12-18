@@ -19,6 +19,8 @@
 [![Latest release](https://img.shields.io/github/v/release/usamabhatti7/my-inventory?style=flat-square&color=4f46e5&label=release)](https://github.com/usamabhatti7/my-inventory/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/usamabhatti7/my-inventory/total?style=flat-square&color=7c3aed)](https://github.com/usamabhatti7/my-inventory/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/usamabhatti7/my-inventory/build.yml?style=flat-square&label=build)](https://github.com/usamabhatti7/my-inventory/actions)
+[![License: MIT](https://img.shields.io/badge/license-MIT-22c55e?style=flat-square)](LICENSE)
+[![Security](https://img.shields.io/badge/security-audited%20v2.0-16a34a?style=flat-square)](docs/SECURITY_AUDIT_v2.0.md)
 ![Platform](https://img.shields.io/badge/platform-Windows-0ea5e9?style=flat-square)
 ![Made with](https://img.shields.io/badge/made%20with-Python%20%2B%20SQLite-06b6d4?style=flat-square)
 
@@ -146,8 +148,8 @@ This produces `dist\MyInventory_Setup_vX.Y.exe` (installer) and `dist\MyInventor
 **Publish a release on GitHub** — push a version tag and the included workflow builds the installer and attaches it to a new Release (this is what powers the download button above):
 
 ```bash
-git tag -a v1.10 -m "MyInventory v1.10"
-git push origin v1.10
+git tag -a v2.0 -m "MyInventory v2.0"
+git push origin v2.0
 ```
 
 <details>
@@ -158,18 +160,34 @@ main.py          launcher: starts the local server and opens the app window
 server.py        SQLite database, JSON API, Excel import/export, backup
 web/             the user interface (index.html, app.css, app.js — no frameworks)
 assets/          logo (svg / png / ico)
-tools/           demo data generator
+tools/           demo data generator and security regression check
+docs/            screenshots and the v2.0 security audit report
 installer.iss    Inno Setup script (Control Panel entry, Start Menu, shortcuts)
 build_exe.bat    one-click build for Windows
-.github/         release workflow
+.github/         release workflow (pinned actions, SHA-256 checksums)
+LICENSE          MIT license
+SECURITY.md      security policy and vulnerability reporting
+THIRD_PARTY_NOTICES.md   licenses of bundled components
 ```
 </details>
 
-**Built with** Python (standard library + openpyxl), SQLite, and plain HTML / CSS / JavaScript. Packaged with PyInstaller and Inno Setup.
+**Built with** Python (standard library + openpyxl and defusedxml), SQLite, and plain HTML / CSS / JavaScript. Packaged with PyInstaller and Inno Setup.
+
+## 🔒 Security
+
+MyInventory v2.0 went through a full security audit covering the local server, the web interface, the installer and the release pipeline. The app listens on `127.0.0.1` only, authenticates the browser window with a one-time launch code and an `HttpOnly` session cookie, serves a strict Content-Security-Policy, and writes Excel exports formula-safe. Every release publishes a `SHA256SUMS.txt` so a downloaded installer can be verified.
+
+The findings, fixes and remaining risks are listed in the [v2.0 audit report](docs/SECURITY_AUDIT_v2.0.md), and vulnerabilities can be reported as described in [SECURITY.md](SECURITY.md).
 
 ## 📝 Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+
+## 📄 License
+
+MyInventory is released under the [MIT License](LICENSE) — free to use, copy, modify and distribute, including commercially, with the copyright notice kept. Copyright © 2026 Usama Bhatti (UB Labs).
+
+The Windows installer bundles open-source components that keep their own licenses; they are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## 👤 Author
 

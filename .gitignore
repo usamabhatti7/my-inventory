@@ -7,3 +7,7 @@ __pycache__/
 *.db-shm
 *.xlsx
 window-profile/
+error.log*
+*.before_restore
+*.before_reset
+*.restore

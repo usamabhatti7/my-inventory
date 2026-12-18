@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.0 - Security release
+Full security audit of the app, installer and release pipeline (report: `docs/SECURITY_AUDIT_v2.0.md`). No features were removed and your data is untouched; upgrading in place keeps everything.
+- **Session security rebuilt.** The old session token was embedded in the page served to anyone who could reach the local port. The app now opens with a one-time launch code that is swapped for an `HttpOnly`, `SameSite=Strict` session cookie. Nothing secret is ever present in page HTML or JavaScript, and every request is checked in constant time.
+- **DNS-rebinding and cross-site protection.** Requests whose `Host` or `Origin` is not the local app are refused.
+- **Strict Content-Security-Policy** and hardening headers (`nosniff`, `X-Frame-Options: DENY`, `no-referrer`, same-origin resource policy). The page runs no inline script.
+- **Excel export is formula-safe.** Cells that start with `=`, `+`, `-` or `@` are written as plain text, so spreadsheet formula injection through asset notes or models is no longer possible.
+- **Safer backup restore.** Backups are integrity-checked and rejected if they contain triggers or views; a `.before_restore` copy is still kept.
+- **Safer Excel import.** File size, archive-expansion and row limits; `defusedxml` is bundled to block XML attacks.
+- **Request limits**: 2 MB for normal requests, 64 MB for imports/restores.
+- **Reset now takes a snapshot first** (`myinventory.db.before_reset`).
+- **Input validation**: unknown statuses are rejected, bad numbers return a clean error, and server errors no longer expose internal details (they go to `error.log` in the data folder).
+- **Stricter link and update handling**: only `https://github.com/usamabhatti7/...` links open; the update-URL override is ignored in the installed app.
+- **Licensing**: the project is now under the MIT License (`LICENSE`), with `THIRD_PARTY_NOTICES.md` for bundled components. The installer shows the license on its first page and installs both files. README gains License and Security sections.
+- **Release pipeline**: GitHub Actions pinned to commit SHAs, read-only permissions for the build job (write access only for the release step), pinned build dependencies, and a `SHA256SUMS.txt` published with every installer.
+
 ## v1.10
 - **Transfer equipment directly to another employee** instead of returning it to stock. Open a user and press **Transfer all** (or tick individual items first and it becomes **Transfer N selected**), then search and pick the new employee. Everything moves in one step, keeps its history (logged as *Transferred*) and gets a new issue date.
 - On **Former Users**, a row icon transfers all of a leaver's equipment to someone else in one click.

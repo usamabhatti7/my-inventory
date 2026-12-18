@@ -1,6 +1,5 @@
 "use strict";
 /* ============ helpers ============ */
-const TOKEN = window.__TOKEN__;
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const P = {
@@ -50,7 +49,7 @@ function ago(ts) {
   if (s < 172800) return "yesterday"; return t.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 async function api(method, url, body, raw) {
-  const r = await fetch("/api/" + url, { method, headers: { "X-Token": TOKEN, ...(raw ? { "Content-Type": "application/octet-stream" } : { "Content-Type": "application/json" }) }, body: raw || (body ? JSON.stringify(body) : undefined) });
+  const r = await fetch("/api/" + url, { method, headers: { "Content-Type": raw ? "application/octet-stream" : "application/json" }, body: raw || (body ? JSON.stringify(body) : undefined) });
   if (!r.ok) { const e = await r.json().catch(() => ({ error: r.statusText })); throw Object.assign(new Error(e.error), { status: r.status }); }
   return (r.headers.get("content-type") || "").includes("json") ? r.json() : r.blob();
 }
@@ -688,6 +687,6 @@ document.addEventListener("keydown", e => {
   route = (location.hash || "#dashboard").slice(1); if (!PAGES[route]) route = "dashboard";
   try { await loadBoot(); await go(route); } catch (e) { document.body.insertAdjacentHTML("beforeend", `<pre style="position:fixed;z-index:200;top:0;background:#fff;color:#b00;padding:20px">${esc(e.stack || e.message)}</pre>`); }
   await sleep(900); $("#splash").classList.add("out");
-  setInterval(() => fetch("/api/ping", { headers: { "X-Token": TOKEN } }).catch(() => { }), 8000); fetch("/api/ping", { headers: { "X-Token": TOKEN } });
-  addEventListener("pagehide", () => navigator.sendBeacon("/api/bye?t=" + TOKEN));
+  setInterval(() => fetch("/api/ping").catch(() => { }), 8000); fetch("/api/ping");
+  addEventListener("pagehide", () => navigator.sendBeacon("/api/bye"));
 })();

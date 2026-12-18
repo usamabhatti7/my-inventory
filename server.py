@@ -1,11 +1,17 @@
 """MyInventory backend: SQLite + JSON API (stdlib only, plus openpyxl for Excel)."""
-import io, json, os, re, webbrowser, shutil, sqlite3, sys, tempfile, threading, time, datetime
+import hmac, io, json, os, re, secrets, webbrowser, shutil, sqlite3, sys, tempfile, threading, time, datetime, traceback, zipfile
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 APP_NAME = "MyInventory"
-VERSION = "1.10"
+VERSION = "2.0"
 GITHUB_URL = "https://github.com/usamabhatti7"
+MAX_JSON = 2 * 1024 * 1024          # largest accepted JSON request body
+MAX_UPLOAD = 64 * 1024 * 1024       # largest accepted Excel import / backup restore
+MAX_XLSX_ROWS = 100_000
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+       "font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 def resource(*p):
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -50,9 +56,24 @@ def clean(v): return re.sub(r"\s+", " ", str(v if v is not None else "").replace
 class ApiError(Exception):
     def __init__(self, msg, code=400): super().__init__(msg); self.code = code
 
+def log_error():
+    """Keep tracebacks on disk (never sent to the browser)."""
+    try:
+        p = os.path.join(data_dir(), "error.log")
+        if os.path.exists(p) and os.path.getsize(p) > 200_000: os.replace(p, p + ".1")
+        with open(p, "a", encoding="utf-8") as f: f.write(f"[{now()}]\n{traceback.format_exc()}\n")
+    except Exception: pass
+
+def snapshot(suffix):
+    """Consistent copy of the live database next to it (used before destructive actions)."""
+    dst_path = DB_PATH + suffix
+    src = conn(); dst = sqlite3.connect(dst_path)
+    try: src.backup(dst)
+    finally: dst.close(); src.close()
+
 def conn():
     c = sqlite3.connect(DB_PATH, timeout=15); c.row_factory = sqlite3.Row
-    c.execute("PRAGMA foreign_keys=ON"); return c
+    c.execute("PRAGMA foreign_keys=ON"); c.execute("PRAGMA trusted_schema=OFF"); return c
 
 def init_db():
     c = conn(); c.executescript(SCHEMA)
@@ -146,6 +167,7 @@ def assign(c, aid, emp_id):
     c.execute("UPDATE assets SET employee_id=?,status='Assigned',assigned_date=? WHERE id=?", (emp_id, today(), aid))
 
 def release(c, aid, status="In Stock"):
+    if status not in STATUSES or status == "Assigned": status = "In Stock"
     a = one(c, "SELECT a.*,e.name en FROM assets a LEFT JOIN employees e ON e.id=a.employee_id WHERE a.id=?", (aid,))
     if not a: raise ApiError("Asset not found", 404)
     c.execute("UPDATE assets SET employee_id=NULL,status=?,assigned_date='' WHERE id=?", (status, aid))
@@ -229,6 +251,7 @@ def get_settings(c):
 def put_settings(c, body):
     for k in ("appearance",):
         if k in body:
+            if not isinstance(body[k], dict): raise ApiError("Invalid settings")
             v = json.dumps(body[k])
             if len(v) > 8000: raise ApiError("Settings too large")
             c.execute("INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
@@ -250,12 +273,13 @@ def _vtuple(v):
 def check_update():
     """Ask GitHub for the newest release and compare with this version."""
     import urllib.request, urllib.error
-    url = os.environ.get("MYINVENTORY_UPDATE_URL") or f"https://api.github.com/repos/{REPO}/releases/latest"
+    url = (not getattr(sys, "frozen", False) and os.environ.get("MYINVENTORY_UPDATE_URL")) or f"https://api.github.com/repos/{REPO}/releases/latest"
     out = {"current": VERSION, "page": f"https://github.com/{REPO}/releases/latest",
            "download": f"https://github.com/{REPO}/releases/latest/download/MyInventory_Setup.exe"}
+    if not url.startswith("https://"): return {**out, "error": "Update check is disabled for this URL."}
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "MyInventory/" + VERSION, "Accept": "application/vnd.github+json"})
-        with urllib.request.urlopen(req, timeout=8) as r: d = json.loads(r.read().decode("utf-8"))
+        with urllib.request.urlopen(req, timeout=8) as r: d = json.loads(r.read(500_000).decode("utf-8"))
     except urllib.error.HTTPError as e:
         if e.code == 404: return {**out, "latest": VERSION, "up_to_date": True, "note": "No release published yet"}
         return {**out, "error": f"GitHub answered {e.code}. Try again later."}
@@ -327,8 +351,16 @@ def _norm_type(t):
     if "desktop" in l: return "Desktop", "Company"
     return (t.strip().title() or "Other"), "Company"
 
+def _check_xlsx(raw):
+    try: z = zipfile.ZipFile(io.BytesIO(raw))
+    except zipfile.BadZipFile: raise ApiError("That is not a valid Excel file")
+    infos = z.infolist()
+    if len(infos) > 2000 or sum(i.file_size for i in infos) > 200_000_000:
+        raise ApiError("That Excel file is unusually large and was rejected")
+
 def import_xlsx(c, raw):
     import openpyxl
+    _check_xlsx(raw)
     wb = openpyxl.load_workbook(io.BytesIO(raw), data_only=True)
     cats = {r["name"]: r["id"] for r in rows(c, "SELECT id,name FROM categories")}
     def cat_id(n):
@@ -348,7 +380,8 @@ def import_xlsx(c, raw):
     for ws in wb.worksheets:
         cmap, dept = None, ""
         loc = re.sub(r"(?i)\s*devices$", "", ws.title).strip()
-        for row in ws.iter_rows(values_only=True):
+        for nrow, row in enumerate(ws.iter_rows(values_only=True), 1):
+            if nrow > MAX_XLSX_ROWS: raise ApiError("Worksheet has too many rows")
             cells = [clean(v) for v in row]
             if cmap is None:
                 if cells and cells[0].lower() == "department" and any("device" in x.lower() for x in cells):
@@ -413,6 +446,9 @@ def export_xlsx(c, kind, q):
     for cell in ws[1]:
         cell.font = Font(bold=True, color="FFFFFF"); cell.fill = PatternFill("solid", fgColor="3B3FD8"); cell.alignment = Alignment(horizontal="center")
     for r in data: ws.append([r.get(k, "") for k, _ in cols])
+    for row in ws.iter_rows(min_row=2):          # text that starts with = + - @ must never become a live formula
+        for cell in row:
+            if isinstance(cell.value, str): cell.data_type = "s"
     for i, (k, _) in enumerate(cols, 1):
         w = max([len(str(r.get(k, ""))) for r in data[:200]] + [len(cols[i-1][1])]); ws.column_dimensions[get_column_letter(i)].width = min(45, w + 3)
     ws.freeze_panes = "B2"; ws.auto_filter.ref = ws.dimensions
@@ -426,13 +462,23 @@ def backup_bytes():
     os.remove(tmp); return data
 
 def restore_bytes(raw):
-    if not raw.startswith(b"SQLite format 3"): raise ApiError("That is not a MyInventory backup file")
+    bad = ApiError("That is not a valid MyInventory backup file")
+    if len(raw) > MAX_UPLOAD or not raw.startswith(b"SQLite format 3\x00"): raise bad
     tmp = DB_PATH + ".restore"
     with open(tmp, "wb") as f: f.write(raw)
-    t = sqlite3.connect(tmp)
-    try: ok = {r[0] for r in t.execute("SELECT name FROM sqlite_master WHERE type='table'")} >= {"assets", "employees", "departments", "categories"}
-    finally: t.close()
-    if not ok: os.remove(tmp); raise ApiError("That is not a MyInventory backup file")
+    try:
+        t = sqlite3.connect(tmp)
+        try:
+            t.execute("PRAGMA trusted_schema=OFF")
+            if t.execute("PRAGMA integrity_check").fetchone()[0] != "ok": raise bad
+            objs = t.execute("SELECT type,name FROM sqlite_master").fetchall()
+            if any(ty in ("trigger", "view") for ty, _ in objs): raise ApiError("Backup contains unexpected database objects and was rejected")
+            if not {r[1] for r in objs if r[0] == "table"} >= {"assets", "employees", "departments", "categories"}: raise bad
+        except sqlite3.DatabaseError: raise bad
+        finally: t.close()
+    except Exception:
+        if os.path.exists(tmp): os.remove(tmp)
+        raise
     shutil.copyfile(DB_PATH, DB_PATH + ".before_restore"); os.replace(tmp, DB_PATH)
     for ext in ("-wal", "-shm"):
         if os.path.exists(DB_PATH + ext): os.remove(DB_PATH + ext)
@@ -444,21 +490,47 @@ def reset_all(c):
 
 # ---------------------------------------------------------------- HTTP
 class Handler(BaseHTTPRequestHandler):
-    token = ""; last_ping = time.time(); pinged = False; bye_at = None
+    token = ""; boot_code = None; boot_exp = 0; port = 0
+    last_ping = time.time(); pinged = False; bye_at = None
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
+
+    # -- security helpers: the server only trusts a browser holding the session cookie
+    @classmethod
+    def cookie_name(cls): return f"mi_{cls.port}"          # per-port so two running copies never clash
+    def _host_ok(self):                                     # blocks DNS-rebinding (a hostile site resolving to 127.0.0.1)
+        return (self.headers.get("Host") or "").lower() in (f"127.0.0.1:{Handler.port}", f"localhost:{Handler.port}")
+    def _origin_ok(self):                                   # blocks cross-site writes
+        o = self.headers.get("Origin")
+        return not o or o.lower() in (f"http://127.0.0.1:{Handler.port}", f"http://localhost:{Handler.port}")
+    def _authed(self):
+        try: m = SimpleCookie(self.headers.get("Cookie") or "").get(Handler.cookie_name())
+        except Exception: return False
+        return bool(m and Handler.token and hmac.compare_digest(m.value, Handler.token))
+    def _redeem(self, code):                                # launcher URL carries a one-time code -> HttpOnly session cookie
+        ok = bool(Handler.boot_code) and time.time() < Handler.boot_exp and hmac.compare_digest(code, Handler.boot_code)
+        if not ok: return self._send(403, "This link has expired. Open MyInventory from its shortcut.", "text/plain; charset=utf-8")
+        Handler.boot_code = None
+        self._send(302, b"", "text/plain", {"Location": "/", "Set-Cookie": f"{Handler.cookie_name()}={Handler.token}; Path=/; HttpOnly; SameSite=Strict"})
 
     def _send(self, code, body, ctype="application/json", extra=None):
         if isinstance(body, (dict, list)): body = json.dumps(body).encode()
         elif isinstance(body, str): body = body.encode()
         self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", CSP); self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY"); self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        if self.close_connection: self.send_header("Connection", "close")
         for k, v in (extra or {}).items(): self.send_header(k, v)
         try: self.end_headers(); self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError): pass   # browser navigated away mid-response
 
-    def _body(self):
-        n = int(self.headers.get("Content-Length") or 0); return self.rfile.read(n) if n else b""
+    def _body(self, limit):
+        try: n = int(self.headers.get("Content-Length") or 0)
+        except ValueError: n = -1
+        if n < 0 or n > limit: self.close_connection = True; raise ApiError("Request too large", 413)
+        return self.rfile.read(n) if n else b""
 
     def do_GET(self): self._route("GET")
     def do_POST(self): self._route("POST")
@@ -468,14 +540,16 @@ class Handler(BaseHTTPRequestHandler):
     def _route(self, method):
         u = urlparse(self.path); path, q = u.path, parse_qs(u.query)
         try:
+            if not self._host_ok() or (method != "GET" and not self._origin_ok()): return self._send(403, {"error": "Forbidden"})
+            if method == "GET" and path in ("/", "/index.html") and q.get("k"): return self._redeem(q["k"][0])
+            if not self._authed():
+                return self._send(403, "Open MyInventory from its Start Menu or desktop shortcut.", "text/plain; charset=utf-8")
             if method == "GET" and not path.startswith("/api/"):
                 return self._static(path)
-            if self.headers.get("X-Token") != Handler.token and q.get("t", [""])[0] != Handler.token:
-                return self._send(403, {"error": "Forbidden"})
             Handler.last_ping = time.time()
             if path == "/api/ping": Handler.pinged = True; Handler.bye_at = None; return self._send(200, {"ok": True})
             if path == "/api/bye": Handler.bye_at = time.time() + 5; return self._send(200, {"ok": True})
-            raw = self._body() if method in ("POST", "PUT") else b""
+            raw = self._body(MAX_UPLOAD if path in ("/api/import", "/api/restore") else MAX_JSON) if method in ("POST", "PUT") else b""
             body = {}
             if raw and raw[:1] in (b"{", b"[") and "json" in (self.headers.get("Content-Type") or ""): body = json.loads(raw)
             c = conn()
@@ -491,19 +565,20 @@ class Handler(BaseHTTPRequestHandler):
             if isinstance(res, tuple): return self._send(200, res[0], res[1], res[2])
             self._send(200, res if res is not None else {"ok": True})
         except ApiError as e: self._send(e.code, {"error": str(e)})
-        except sqlite3.IntegrityError as e: self._send(409, {"error": f"Database constraint: {e}"})
-        except Exception as e: self._send(500, {"error": f"{type(e).__name__}: {e}"})
+        except sqlite3.IntegrityError: self._send(409, {"error": "That value conflicts with an existing record."})
+        except (ValueError, TypeError, KeyError): log_error(); self._send(400, {"error": "Invalid input."})
+        except Exception: log_error(); self._send(500, {"error": "Something went wrong. Details were saved to error.log in the MyInventory data folder."})
 
     def _static(self, path):
         if path in ("/", "/index.html"):
-            html = open(resource("web", "index.html"), encoding="utf-8").read().replace("%%TOKEN%%", Handler.token)
+            with open(resource("web", "index.html"), encoding="utf-8") as f: html = f.read()
             return self._send(200, html, "text/html; charset=utf-8")
         safe = os.path.normpath(path.lstrip("/")).replace("\\", "/")
         if safe.startswith(("assets/", "web/")) and ".." not in safe:
-            f = resource(*safe.split("/"))
-            if os.path.isfile(f):
+            f = os.path.realpath(resource(*safe.split("/")))
+            if f.startswith(os.path.realpath(resource("")) + os.sep) and os.path.isfile(f):
                 ct = {"svg": "image/svg+xml", "png": "image/png", "ico": "image/x-icon", "js": "text/javascript", "css": "text/css"}.get(f.rsplit(".", 1)[-1], "application/octet-stream")
-                return self._send(200, open(f, "rb").read(), ct)
+                with open(f, "rb") as fh: return self._send(200, fh.read(), ct)
         self._send(404, {"error": "Not found"})
 
     def _api(self, c, m, path, q, body, raw):
@@ -516,9 +591,10 @@ class Handler(BaseHTTPRequestHandler):
             return get_settings(c)
         if r == "check-update": return check_update()
         if r == "open-url" and m == "POST":
-            u = str(body.get("url", ""))
-            if not u.startswith("https://github.com/usamabhatti7/"): raise ApiError("Link not allowed")
-            webbrowser.open(u); return {"ok": True}
+            pu = urlparse(str(body.get("url", "")))
+            if not (pu.scheme == "https" and pu.hostname == "github.com" and not pu.username and pu.path.startswith("/usamabhatti7/") and ".." not in pu.path):
+                raise ApiError("Link not allowed")
+            webbrowser.open(pu.geturl()); return {"ok": True}
         if r == "open-github" and m == "POST":
             webbrowser.open(GITHUB_URL); return {"ok": True}
         if r == "dashboard": return dashboard(c)
@@ -528,7 +604,7 @@ class Handler(BaseHTTPRequestHandler):
             sql, a = "SELECT * FROM log WHERE 1=1", []
             if q.get("asset_id"): sql += " AND asset_id=?"; a.append(q["asset_id"][0])
             if q.get("employee_id"): sql += " AND employee_id=?"; a.append(q["employee_id"][0])
-            return rows(c, sql + " ORDER BY id DESC LIMIT ?", a + [int((q.get("limit") or ["200"])[0])])
+            return rows(c, sql + " ORDER BY id DESC LIMIT ?", a + [max(1, min(int((q.get("limit") or ["200"])[0]), 1000))])
         if r == "assets":
             if m == "GET" and i is None: return list_assets(c, q)
             if m == "GET": return one(c, ASSET_SQL + " WHERE a.id=?", (i,)) or (_ for _ in ()).throw(ApiError("Not found", 404))
@@ -546,7 +622,9 @@ class Handler(BaseHTTPRequestHandler):
         if r == "bulk" and m == "POST":
             ids = [int(x) for x in body.get("ids", [])]
             for x in ids:
-                if body.get("action") == "status": c.execute("UPDATE assets SET status=? WHERE id=?", (body["status"], x)); log(c, "Status changed", f"→ {body['status']}", x)
+                if body.get("action") == "status":
+                    if body.get("status") not in STATUSES: raise ApiError("Unknown status")
+                    c.execute("UPDATE assets SET status=? WHERE id=?", (body["status"], x)); log(c, "Status changed", f"→ {body['status']}", x)
                 elif body.get("action") == "return": release(c, x)
             return {"ok": True}
         if r == "bulk-users" and m == "POST":
@@ -609,9 +687,13 @@ class Handler(BaseHTTPRequestHandler):
         if r == "restore" and m == "POST": c.close(); restore_bytes(raw); return {"ok": True}
         if r == "reset" and m == "POST":
             if body.get("confirm") != "RESET": raise ApiError("Type RESET to confirm")
-            reset_all(c); return {"ok": True}
+            snapshot(".before_reset"); reset_all(c); return {"ok": True}
         raise ApiError("Unknown endpoint", 404)
 
-def make_server(port=0, token="devtoken"):
-    init_db(); Handler.token = token
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+def make_server(port=0, token=None, boot=None):
+    """token = session secret (cookie value); boot = one-time code the launcher puts in the first URL."""
+    init_db()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    Handler.port = srv.server_address[1]; Handler.token = token or secrets.token_urlsafe(32)
+    Handler.boot_code = boot; Handler.boot_exp = time.time() + 180
+    return srv

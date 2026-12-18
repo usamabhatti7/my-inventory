@@ -1,12 +1,12 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-echo ===== MyInventory v1.10 build =====
+echo ===== MyInventory v2.0 build =====
 echo [1/3] Installing build tools...
-python -m pip install --upgrade pip pyinstaller openpyxl || goto :err
+python -m pip install -r requirements-build.txt || goto :err
 echo [2/3] Building MyInventory.exe...
 python -m PyInstaller --noconfirm --clean --noconsole --onefile --name MyInventory --icon assets\logo.ico ^
-  --add-data "web;web" --add-data "assets;assets" --hidden-import openpyxl main.py || goto :err
+  --add-data "web;web" --add-data "assets;assets" --hidden-import openpyxl --hidden-import defusedxml main.py || goto :err
 set ISCC="%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
 if not exist %ISCC% set ISCC="%ProgramFiles%\Inno Setup 6\ISCC.exe"
 if not exist %ISCC% set ISCC="%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
@@ -14,7 +14,7 @@ if exist %ISCC% (
   echo [3/3] Building installer...
   %ISCC% installer.iss || goto :err
   echo.
-  echo DONE.  Give people:  dist\MyInventory_Setup_v1.10.exe
+  echo DONE.  Give people:  dist\MyInventory_Setup_v2.0.exe
   echo        ^(portable copy without installing: dist\MyInventory.exe^)
 ) else (
   echo.

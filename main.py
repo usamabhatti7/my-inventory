@@ -13,16 +13,16 @@ def find_app_browser():
     return next((c for c in cands if c and os.path.exists(c)), None)
 
 def main():
-    token = secrets.token_urlsafe(16)
-    srv = server.make_server(0, token)
+    token, boot = secrets.token_urlsafe(32), secrets.token_urlsafe(24)   # session secret / one-time first-load code
+    srv = server.make_server(0, token, boot)
     port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{port}/"
+    url = f"http://127.0.0.1:{port}/?k={boot}"
     exe = find_app_browser()
     if exe:
         profile = os.path.join(server.data_dir(), "window-profile")
         subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1360,820",
-                          "--no-first-run", "--disable-features=Translate"])
+                          "--no-first-run", "--disable-features=Translate", "--disable-extensions"])
     else:
         webbrowser.open(url)
     H = server.Handler

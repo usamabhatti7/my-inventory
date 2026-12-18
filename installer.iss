@@ -1,6 +1,6 @@
-; MyInventory installer - built with Inno Setup 6  ->  dist\MyInventory_Setup_v1.10.exe
+; MyInventory installer - built with Inno Setup 6  ->  dist\MyInventory_Setup_v2.0.exe
 #define MyAppName "MyInventory"
-#define MyAppVersion "1.10"
+#define MyAppVersion "2.0"
 #define MyAppPublisher "UB Labs"
 #define MyAppExe "MyInventory.exe"
 
@@ -19,6 +19,7 @@ VersionInfoCompany={#MyAppPublisher}
 VersionInfoProductName={#MyAppName}
 VersionInfoDescription={#MyAppName} Setup
 ; System-wide install (asks for administrator): appears in Control Panel > Programs and Features
+LicenseFile=LICENSE
 PrivilegesRequired=admin
 ArchitecturesInstallIn64BitMode=x64
 DefaultDirName={autopf}\{#MyAppName}
@@ -39,6 +40,8 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 
 [Files]
 Source: "dist\{#MyAppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"
