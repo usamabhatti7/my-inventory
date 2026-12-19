@@ -36,5 +36,8 @@ All SQL is parameterised (no SQL injection found). Every dynamic value in the UI
 ## v2.1 addendum (undo / redo)
 The new `/api/undo`, `/api/redo` and `/api/history` endpoints sit behind the same session-cookie, `Host` and `Origin` checks as every other endpoint. Undo snapshots are kept in process memory only (never written to disk), are capped at 50 steps and 300,000 rows, and are discarded when the app closes. They hold the same employee and asset data as the database, so the residual-risk notes above apply unchanged. The activity log is excluded from rollback, so an undo cannot be used to erase the audit trail.
 
+## v2.3 addendum (update check)
+The update check can now run from the app window, so the CSP `connect-src` directive allows `https://api.github.com` in addition to the app itself. The request is read-only, sent without cookies or referrer, and the response is used only to compare version numbers. The server-side check reports a short, fixed set of error categories and never returns raw exception text.
+
 ## Re-test
 Run `python tools/security_check.py`. It starts a throwaway server with a temporary database and probes every fixed finding above (27 checks, all passing for v2.0 and v2.1).

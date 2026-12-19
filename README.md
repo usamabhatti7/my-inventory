@@ -149,8 +149,8 @@ This produces `dist\MyInventory_Setup_vX.Y.exe` (installer) and `dist\MyInventor
 **Publish a release on GitHub** — push a version tag and the included workflow builds the installer and attaches it to a new Release (this is what powers the download button above):
 
 ```bash
-git tag -a v2.2 -m "MyInventory v2.2"
-git push origin v2.2
+git tag -a v2.3 -m "MyInventory v2.3"
+git push origin v2.3
 ```
 
 <details>
@@ -161,7 +161,7 @@ main.py          launcher: starts the local server and opens the app window
 server.py        SQLite database, JSON API, Excel import/export, backup
 web/             the user interface (index.html, app.css, app.js — no frameworks)
 assets/          logo (svg / png / ico)
-tools/           demo data generator, security check, undo/redo and keyboard/mouse tests
+tools/           demo data generator, security check, and tests for undo/redo, keyboard/mouse import and update checks
 docs/            screenshots and the v2.0 security audit report
 installer.iss    Inno Setup script (Control Panel entry, Start Menu, shortcuts)
 build_exe.bat    one-click build for Windows

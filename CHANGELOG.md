@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.3 - Update check that works behind firewalls
+- **Fixed: "Could not reach GitHub. Check your internet connection." on office networks.** That one message hid the real cause. The app's own connection (unlike a browser) does not use a proxy auto-config script, sign-in or every certificate your network pushes to browsers, so a firewall or proxy that inspects HTTPS, filters `api.github.com`, or holds the request makes the check fail even though GitHub opens fine in a browser.
+- **Second route.** If the GitHub API is blocked, the app asks `github.com` itself for the latest release tag, which web filters usually allow.
+- **Browser route.** If the app's connection still cannot get through, the check is repeated from the app window, which uses the same network path as your browser.
+- **Honest errors.** When nothing works you now see why: untrusted certificate (a firewall inspecting HTTPS), connection cut off, DNS failure, timeout or rate limit, with an **Open releases page** button so you can still download the update.
+- Security: the page's Content-Security-Policy now also allows connections to `https://api.github.com`, and nothing else beyond the app itself. The request carries no cookies and no referrer.
+- Covered by `tools/test_update_check.py` (12 checks).
+
 ## v2.2 - Keyboard and mouse import fix
 - **Fixed: a keyboard and mouse typed in one Excel cell were imported as a single asset.** The importer only recognised a `/`, `+`, `,` or `&` between the two. A line break inside the cell, a plain space (`Dell Keyboard Logitech Mouse`), `and`, `|`, `;`, or writing the device word first (`Keyboard Dell Mouse Logitech`) all produced one *Keyboard* asset with the whole text as its model. Every one of these now creates a separate Keyboard and Mouse asset for the same user.
 - **Fixed: "Mousepad" is no longer mistaken for a mouse** when the importer reads the Mouse Keyboard column.

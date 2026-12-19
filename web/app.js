@@ -48,6 +48,18 @@ function ago(ts) {
   if (s < 60) return "just now"; if (s < 3600) return Math.floor(s / 60) + " min ago"; if (s < 86400) return Math.floor(s / 3600) + " h ago";
   if (s < 172800) return "yesterday"; return t.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
+/* Update check through the browser's own connection (uses Windows proxy, certificates and sign-in) when the app's cannot reach GitHub */
+async function browserUpdateCheck(r) {
+  try {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 9000);
+    const res = await fetch(`https://api.github.com/repos/usamabhatti7/my-inventory/releases/latest`, { signal: ctl.signal, credentials: "omit", referrerPolicy: "no-referrer", headers: { Accept: "application/vnd.github+json" } });
+    clearTimeout(timer); const d = await res.json(); const latest = String(d.tag_name || "").replace(/^v/i, ""); if (!res.ok || !latest) return null;
+    const t = s => { const n = (String(s).match(/\d+/g) || []).slice(0, 3).map(Number); while (n.length < 3) n.push(0); return n; };
+    const a = t(latest), c = t(r.current), newer = a[0] - c[0] || a[1] - c[1] || a[2] - c[2];
+    return { ...r, error: undefined, reason: undefined, latest, up_to_date: newer <= 0, published: (d.published_at || "").slice(0, 10) };
+  } catch { return null; }
+}
+
 /* ============ undo / redo (v2.1) ============ */
 let HIST = { undo: null, redo: null }, undoOffer = 0, histBusy = false, drawerRef = null;
 const clip = s => s.length > 70 ? s.slice(0, 69) + "…" : s;
@@ -647,8 +659,12 @@ const A = {
   "check-update": async el => {
     const b = $$('[data-act="check-update"]'); b.forEach(x => x.classList.add("spin"));
     let r; try { r = await api("GET", "check-update"); } catch (e) { r = { error: e.message }; }
+    if (r.error && r.reason) r = await browserUpdateCheck(r) || r;          // the app window often reaches GitHub when the app's own connection cannot
     b.forEach(x => x.classList.remove("spin"));
-    if (r.error) return toast(r.error, "err");
+    if (r.error) {
+      if (await confirmBox({ title: "Couldn't check for updates", msg: `${esc(r.error)}<br><br>You can still look for new versions on the releases page, which opens in your browser.`, ok: "Open releases page" })) { try { await api("POST", "open-url", { url: r.page }); } catch { window.open(r.page, "_blank", "noopener"); } }
+      return;
+    }
     if (r.up_to_date) { b.forEach(x => x.classList.remove("has-upd")); return toast(`You're up to date — v${r.current} is the latest.`); }
     b.forEach(x => x.classList.add("has-upd"));
     if (await confirmBox({ title: `Update available: v${r.latest}`, msg: `You have <b>v${r.current}</b>. ${r.published ? `Released ${esc(r.published)}.` : ""}<br><br>Download the new installer and run it — it upgrades in place and keeps your data.`, ok: "Download" })) { try { await api("POST", "open-url", { url: r.download }); } catch { window.open(r.download, "_blank", "noopener"); } }

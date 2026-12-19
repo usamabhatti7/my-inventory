@@ -1,17 +1,17 @@
 """MyInventory backend: SQLite + JSON API (stdlib only, plus openpyxl for Excel)."""
-import hmac, io, json, os, re, secrets, webbrowser, shutil, sqlite3, sys, tempfile, threading, time, datetime, traceback, zipfile
+import urllib.parse, hmac, io, json, os, re, secrets, webbrowser, shutil, sqlite3, sys, tempfile, threading, time, datetime, traceback, zipfile
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 APP_NAME = "MyInventory"
-VERSION = "2.2"
+VERSION = "2.3"
 GITHUB_URL = "https://github.com/usamabhatti7"
 MAX_JSON = 2 * 1024 * 1024          # largest accepted JSON request body
 MAX_UPLOAD = 64 * 1024 * 1024       # largest accepted Excel import / backup restore
 MAX_XLSX_ROWS = 100_000
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-       "font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+       "font-src 'self' data:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 def resource(*p):
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -270,21 +270,50 @@ def _vtuple(v):
     t = [int(x) for x in re.findall(r"\d+", str(v))[:3]]
     return tuple(t + [0] * (3 - len(t)))
 
+NET_REASONS = {
+    "certificate": "A firewall or proxy on this network is inspecting HTTPS traffic, and the app does not trust its certificate.",
+    "tls": "The secure connection to GitHub was cut off, most likely by a firewall or proxy.",
+    "timeout": "GitHub did not answer in time. The network may be slow, or a proxy may be holding the request.",
+    "dns": "This computer could not look up GitHub's address (DNS).",
+    "blocked": "The connection to GitHub was refused or reset, most likely by a firewall or proxy.",
+    "rate": "GitHub is limiting requests from this network. Try again later.",
+    "network": "The app could not connect to GitHub.",
+}
+
+def _net_reason(e):
+    """Turn a low-level network error into a short, actionable category."""
+    import ssl, socket, urllib.error
+    r = getattr(e, "reason", e)
+    if isinstance(e, urllib.error.HTTPError): return "rate" if e.code in (403, 429) else "network"
+    if isinstance(r, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(r): return "certificate"
+    if isinstance(r, (socket.timeout, TimeoutError)) or "timed out" in str(r).lower(): return "timeout"
+    if isinstance(r, socket.gaierror): return "dns"
+    if isinstance(r, ssl.SSLError): return "tls"
+    if isinstance(r, (ConnectionRefusedError, ConnectionResetError, ConnectionAbortedError)): return "blocked"
+    return "network"
+
 def check_update():
-    """Ask GitHub for the newest release and compare with this version."""
+    """Ask GitHub for the newest release (API first, then the github.com redirect) and compare with this version."""
     import urllib.request, urllib.error
     url = (not getattr(sys, "frozen", False) and os.environ.get("MYINVENTORY_UPDATE_URL")) or f"https://api.github.com/repos/{REPO}/releases/latest"
     out = {"current": VERSION, "page": f"https://github.com/{REPO}/releases/latest",
            "download": f"https://github.com/{REPO}/releases/latest/download/MyInventory_Setup.exe"}
     if not url.startswith("https://"): return {**out, "error": "Update check is disabled for this URL."}
+    hdr = {"User-Agent": "MyInventory/" + VERSION, "Accept": "application/vnd.github+json"}
+    d, reason = None, None
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "MyInventory/" + VERSION, "Accept": "application/vnd.github+json"})
-        with urllib.request.urlopen(req, timeout=8) as r: d = json.loads(r.read(500_000).decode("utf-8"))
+        with urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=8) as r: d = json.loads(r.read(500_000).decode("utf-8"))
     except urllib.error.HTTPError as e:
         if e.code == 404: return {**out, "latest": VERSION, "up_to_date": True, "note": "No release published yet"}
-        return {**out, "error": f"GitHub answered {e.code}. Try again later."}
-    except Exception:
-        return {**out, "error": "Could not reach GitHub. Check your internet connection."}
+        reason = _net_reason(e)
+    except Exception as e: reason = _net_reason(e)
+    if d is None and url.startswith("https://api.github.com/"):          # second route: github.com itself, which proxies often allow when the API host is filtered
+        try:
+            with urllib.request.urlopen(urllib.request.Request(out["page"], method="HEAD", headers=hdr), timeout=8) as r: final = r.geturl()
+            m = re.search(r"/releases/tag/([^/?#]+)", final)
+            if m: d = {"tag_name": urllib.parse.unquote(m.group(1))}
+        except Exception: pass
+    if d is None: return {**out, "error": NET_REASONS.get(reason, NET_REASONS["network"]), "reason": reason or "network"}
     latest = str(d.get("tag_name") or "").lstrip("vV") or VERSION
     return {**out, "latest": latest, "up_to_date": _vtuple(latest) <= _vtuple(VERSION), "name": d.get("name") or "",
             "published": (d.get("published_at") or "")[:10], "notes": (d.get("body") or "")[:600]}
