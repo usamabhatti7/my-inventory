@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 APP_NAME = "MyInventory"
-VERSION = "2.1"
+VERSION = "2.2"
 GITHUB_URL = "https://github.com/usamabhatti7"
 MAX_JSON = 2 * 1024 * 1024          # largest accepted JSON request body
 MAX_UPLOAD = 64 * 1024 * 1024       # largest accepted Excel import / backup restore
@@ -343,6 +343,65 @@ def search(c, text):
             "users": rows(c, EMP_SQL + " WHERE e.name LIKE ? OR e.emp_code LIKE ? OR e.designation LIKE ? ORDER BY e.name LIMIT 6", (w,) * 3),
             "departments": rows(c, "SELECT * FROM departments WHERE name LIKE ? LIMIT 4", (w,))}
 
+# ---------------------------------------------------------------- keyboard / mouse splitting (v2.2)
+_SEP = re.compile(r"\s*(?:/|\+|,|&|;|\||\band\b|[\r\n]+)\s*", re.I)
+_KB = re.compile(r"\b(?:keyboards?|key\s*boards?)\b", re.I)
+_MS = re.compile(r"\b(?:mouse|mice)\b", re.I)                 # \b keeps "Mousepad" out
+_KW = re.compile(r"\b(?:keyboards?|key\s*boards?|mouse|mice)\b", re.I)
+
+def periph_kind(text):
+    """'Keyboard', 'Mouse', or None when the text names neither device."""
+    return "Keyboard" if _KB.search(text or "") else "Mouse" if _MS.search(text or "") else None
+
+def split_peripherals(text):
+    """One cell often lists several devices. 'Dell Keyboard Logitech Mouse' -> ['Dell Keyboard', 'Logitech Mouse'];
+    separators (/ + , & ; | and, line breaks) are honoured and devices written with no separator are split at the device words."""
+    out = []
+    for part in _SEP.split(text or ""):
+        part = part.strip()
+        if not part: continue
+        kws = list(_KW.finditer(part))
+        if len(kws) < 2: out.append(part); continue
+        if kws[0].start() == 0:                                  # keyword first: "Keyboard Dell Mouse Logitech"
+            idx = [m.start() for m in kws] + [len(part)]
+            out += [part[idx[i]:idx[i + 1]].strip() for i in range(len(kws))]
+        else:                                                    # brand first: "Dell Keyboard Logitech Mouse"
+            start = 0
+            for m in kws: out.append(part[start:m.end()].strip()); start = m.end()
+            if part[start:].strip(): out[-1] += " " + part[start:].strip()
+    return out
+
+def _periph_plan(c):
+    """Keyboard / Mouse assets whose model text actually holds both a keyboard and a mouse."""
+    plan = []
+    for a in rows(c, "SELECT a.id,a.tag,a.model,c.name cat,a.employee_id,a.status,a.ownership,a.assigned_date FROM assets a JOIN categories c ON c.id=a.category_id WHERE c.name IN ('Keyboard','Mouse') ORDER BY a.tag"):
+        parts = [(periph_kind(p), p) for p in split_peripherals(a["model"])]
+        if len(parts) >= 2 and all(k for k, _ in parts) and {k for k, _ in parts} == {"Keyboard", "Mouse"}:
+            keep = next(i for i, (k, _) in enumerate(parts) if k == a["cat"])           # the original asset keeps the part that matches its own tag
+            plan.append({**a, "keep": keep, "to": [{"category": k, "model": p} for k, p in parts]})
+    return plan
+
+def repair_peripherals(c, apply=False):
+    plan = _periph_plan(c)
+    out = {"count": len(plan), "new_assets": sum(len(p["to"]) - 1 for p in plan),
+           "items": [{"tag": p["tag"], "model": p["model"], "to": p["to"]} for p in plan[:100]]}
+    if not apply or not plan: return out
+    cats = {r["name"]: r["id"] for r in rows(c, "SELECT id,name FROM categories")}
+    def cat_id(n):
+        if n not in cats: cats[n] = c.execute("INSERT INTO categories(name,prefix,icon) VALUES (?,?,?)", (n, "KBD" if n == "Keyboard" else "MOU", n.lower())).lastrowid
+        return cats[n]
+    log(c, "Repair", f"Split {len(plan)} combined keyboard + mouse item(s) into {out['new_assets']} new asset(s)")
+    for p in plan:
+        c.execute("UPDATE assets SET model=? WHERE id=?", (p["to"][p["keep"]]["model"], p["id"]))
+        log(c, "Asset edited", f"{p['tag']} now {p['to'][p['keep']]['model']}", p["id"], p["employee_id"])
+        for i, t in enumerate(p["to"]):
+            if i == p["keep"]: continue
+            cid = cat_id(t["category"]); tag = next_tag(c, cid)
+            aid = c.execute("""INSERT INTO assets(tag,category_id,model,status,ownership,employee_id,assigned_date,created) VALUES (?,?,?,?,?,?,?,?)""",
+                            (tag, cid, t["model"], p["status"], p["ownership"], p["employee_id"], p["assigned_date"], now())).lastrowid
+            log(c, "Asset added", f"{tag} {t['model']} (split from {p['tag']})", aid, p["employee_id"])
+    return {**out, "split": len(plan), "created": out["new_assets"]}
+
 # ---------------------------------------------------------------- Excel
 def _norm_type(t):
     l = t.lower()
@@ -407,10 +466,14 @@ def import_xlsx(c, raw):
             if mac and mac in macs: stats["duplicates"] += 1; mac = ""
             elif mac: macs.add(mac)
             add_asset(cat, eid, g("model"), st, own, mac=mac, cpu=g("cpu"), ram=g("ram"), display=g("display") if g("display").lower() != "no" else "")
-            for part in re.split(r"\s*(?:/|\+|,|&)\s*", g("kbm")):
+            kb = ""
+            if "kbm" in cmap and cmap["kbm"] < len(row) and row[cmap["kbm"]] is not None:     # raw cell: clean() would flatten line breaks
+                kb = clean(re.sub(r"[\r\n]+", " / ", str(row[cmap["kbm"]])))
+                if kb in ("-", "—"): kb = ""
+            for part in split_peripherals(kb):
                 pl = part.lower()
                 if not part or pl in ("no", "none", "n/a") or "personal" in pl: continue
-                k = "Keyboard" if "keyboard" in pl else "Mouse" if "mouse" in pl else None
+                k = periph_kind(part)
                 if k: add_asset(k, eid, part, st)
             for k, key2 in (("Mousepad", "pad"), ("Headphones", "hp"), ("Mobile", "mob")):
                 if g(key2).lower() in ("yes", "y"): add_asset(k, eid, "", st)
@@ -648,6 +711,7 @@ class Handler(BaseHTTPRequestHandler):
             return get_settings(c)
         if r == "check-update": return check_update()
         if r == "history" and m == "GET": return HISTORY.status()
+        if r == "repair" and sub == "peripherals": return repair_peripherals(c, apply=(m == "POST"))
         if r in ("undo", "redo") and m == "POST": return HISTORY.step(c, r)
         if r == "open-url" and m == "POST":
             pu = urlparse(str(body.get("url", "")))

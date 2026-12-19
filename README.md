@@ -109,7 +109,7 @@ MyInventory reads the *Device Issuance Master Sheet* layout:
 - Department names as banner rows above their employees.
 - Columns: Emp ID · Name · Designation · Device provided · MAC Address · Model · CPU · Storage + Memory · Display · Mouse / Keyboard · Mousepad · Headphones · Mobile · USB/HDD · Status.
 
-Keyboards, mice, mousepads, headphones, phones and USB drives become separate assets owned by the same person. Duplicate MAC addresses are left blank and reported. Importing adds to existing data, so use it on an empty database.
+Keyboards, mice, mousepads, headphones, phones and USB drives become separate assets owned by the same person. A *Mouse Keyboard* cell may list both devices however you wrote them (`Dell Keyboard / Logitech Mouse`, two lines in one cell, `Keyboard and Mouse`, or just `Dell Keyboard Logitech Mouse`) and each becomes its own asset. If data was imported with an older version, *Settings → Backup & data → Fix combined keyboard + mouse items* repairs it in one click. Duplicate MAC addresses are left blank and reported. Importing adds to existing data, so use it on an empty database.
 </details>
 
 <details>
@@ -149,8 +149,8 @@ This produces `dist\MyInventory_Setup_vX.Y.exe` (installer) and `dist\MyInventor
 **Publish a release on GitHub** — push a version tag and the included workflow builds the installer and attaches it to a new Release (this is what powers the download button above):
 
 ```bash
-git tag -a v2.1 -m "MyInventory v2.1"
-git push origin v2.1
+git tag -a v2.2 -m "MyInventory v2.2"
+git push origin v2.2
 ```
 
 <details>
@@ -161,7 +161,7 @@ main.py          launcher: starts the local server and opens the app window
 server.py        SQLite database, JSON API, Excel import/export, backup
 web/             the user interface (index.html, app.css, app.js — no frameworks)
 assets/          logo (svg / png / ico)
-tools/           demo data generator, security check and undo/redo tests
+tools/           demo data generator, security check, undo/redo and keyboard/mouse tests
 docs/            screenshots and the v2.0 security audit report
 installer.iss    Inno Setup script (Control Panel entry, Start Menu, shortcuts)
 build_exe.bat    one-click build for Windows

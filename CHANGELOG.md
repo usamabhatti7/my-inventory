@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.2 - Keyboard and mouse import fix
+- **Fixed: a keyboard and mouse typed in one Excel cell were imported as a single asset.** The importer only recognised a `/`, `+`, `,` or `&` between the two. A line break inside the cell, a plain space (`Dell Keyboard Logitech Mouse`), `and`, `|`, `;`, or writing the device word first (`Keyboard Dell Mouse Logitech`) all produced one *Keyboard* asset with the whole text as its model. Every one of these now creates a separate Keyboard and Mouse asset for the same user.
+- **Fixed: "Mousepad" is no longer mistaken for a mouse** when the importer reads the Mouse Keyboard column.
+- **New repair tool for data already imported:** *Settings → Backup & data → Fix combined keyboard + mouse items*. It shows exactly what will change, then splits each combined entry: the original asset keeps its tag, user, status and issue date and becomes the keyboard (or mouse, for a MOU tag), and a new asset with its own tag is created for the other device. Items that are already correct are never touched, and the whole repair is one **Undo** step.
+- Covered by `tools/test_peripherals.py` (21 checks).
+
 ## v2.1 - Undo / Redo
 - **Undo and Redo for every data change.** Returned a laptop by mistake? Press **Undo**. Works for issue, return, transfer, edit, delete, bulk actions, Excel import and even *Reset all data*, and each action is one step (a transfer of 12 items undoes in one go).
 - **Three ways to use it**: the new ↶ ↷ buttons in the top bar (the tooltip names the exact action, e.g. *Undo: Returned — LAP-0020 returned by Muhammad Ahmad*), an **Undo** button on the confirmation toast, and the shortcuts <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> (also <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>). Shortcuts are ignored while you type in a text box, so normal text undo still works.

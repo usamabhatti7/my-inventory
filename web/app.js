@@ -519,7 +519,8 @@ VIEWS.settings = async () => {
   <div class="set-row"><div class="grow"><b>Issuance master sheet</b><small>Excel with one row per user device</small></div><button class="btn sm" data-act="export-issuance">${ic("download")} Excel</button></div>
   <div class="set-row"><div class="grow"><b>All assets</b></div><button class="btn sm" data-act="export-assets">${ic("download")} Excel</button></div><div class="set-row"><div class="grow"><b>All users</b></div><button class="btn sm" data-act="export-users">${ic("download")} Excel</button></div></div>
   <div class="card"><h3>${ic("shield")} About</h3><div class="about">${logo(56)}<div><b style="font-size:17px">MyInventory</b> <span class="badge b-In-Stock">v${B.version}</span><p>Created by <b>Usama Bhatti</b></p><p>by <b>UB Labs</b></p><p><a class="gh-link" data-act="github" href="${GITHUB}" title="Open on GitHub">${GH_ICON} github.com/usamabhatti7</a></p><p style="margin-top:10px"><button class="btn sm" data-act="check-update">${ic("refresh")} Check for updates</button></p></div></div></div>
-  <div class="card"><h3>${ic("shield")} Backup & data</h3><div class="set-row"><div class="grow"><b>Backup database</b><small>Download a copy of all your data</small></div><button class="btn sm" data-act="backup">${ic("download")} Backup</button></div>
+  <div class="card"><h3>${ic("shield")} Backup & data</h3><div class="set-row"><div class="grow"><b>Fix combined keyboard + mouse items</b><small>Splits entries like “Dell Keyboard Logitech Mouse” into separate assets</small></div><button class="btn sm" data-act="fix-periph">${ic("check")} Fix</button></div>
+  <div class="set-row"><div class="grow"><b>Backup database</b><small>Download a copy of all your data</small></div><button class="btn sm" data-act="backup">${ic("download")} Backup</button></div>
   <div class="set-row"><div class="grow"><b>Restore from backup</b><small>Replaces everything with the backup file</small></div><button class="btn sm" data-act="restore">${ic("upload")} Restore</button></div>
   <div class="set-row"><div class="grow"><b>Erase all data</b><small>Removes users, departments and assets</small></div><button class="btn sm danger" data-act="reset">${ic("trash")} Erase</button></div></div></div></div>`;
 };
@@ -627,6 +628,15 @@ const A = {
   "print-user": () => printUser(window._user), "dept-users": el => { UF.department = el.dataset.name; UF.q = ""; UF.empty = false; go("users"); },
   stat: el => { const s = window._stats[+el.dataset.i]; AF.q = ""; AF.category = ""; AF.status = ""; AF.unassigned = false; s[5](); go(s[4]); },
   alert: async el => { const [t, id] = el.dataset.t.split(":"); if (t === "search") { AF.q = id + (el.dataset.t.split(":").slice(2).map(x => ":" + x).join("")); AF.status = ""; AF.category = ""; go("assets"); } else if (t === "user") openUser(+id); else if (t === "asset") openAsset(+id); else { UF.empty = true; UF.department = ""; UF.q = ""; go("users"); } },
+  "fix-periph": async () => {
+    const p = await api("GET", "repair/peripherals");
+    if (!p.count) return toast("Nothing to fix: no combined keyboard + mouse items found");
+    const eg = p.items.slice(0, 5).map(x => `<b>${esc(x.tag)}</b>: ${esc(x.model)} → ${x.to.map(t => esc(t.model)).join(" + ")}`).join("<br>");
+    const more = p.count > 5 ? `<br>…and ${p.count - 5} more` : "";
+    if (!await confirmBox({ title: "Split combined items?", ok: "Split them", msg: `<b>${p.count}</b> item(s) hold a keyboard and a mouse in a single entry. Each will become separate assets (<b>${p.new_assets}</b> new), issued to the same user. You can undo this.<br><br>${eg}${more}` })) return;
+    const r = await api("POST", "repair/peripherals"); await refresh(true);
+    toast(`Split ${r.split} item(s) and created ${r.created} new asset(s)`);
+  },
   "export-issuance": () => download("export/issuance", "MyInventory_Issuance_Master.xlsx"), "export-assets": () => download("export/assets", "MyInventory_Assets.xlsx"), "export-users": () => download("export/users", "MyInventory_Users.xlsx"),
   import: () => $("#file-import").click(), backup: () => download("backup", `MyInventory_backup_${new Date().toISOString().slice(0, 10)}.db`), restore: () => $("#file-restore").click(),
   reset: () => { openForm("Erase all data", "This permanently deletes every user, department and asset. Type RESET to confirm.", [{ k: "confirm", label: "Type RESET", full: 1, req: 1 }], {}, async d => { await api("POST", "reset", d); toast("All data erased"); await refresh(); }, "Erase everything"); },
