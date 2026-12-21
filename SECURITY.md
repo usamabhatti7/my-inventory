@@ -2,7 +2,7 @@
 
 MyInventory is a single-user Windows desktop app. It runs a small web server bound to `127.0.0.1` only and stores data in `%APPDATA%\MyInventory`.
 
-**Supported version:** the latest release (v2.3).
+**Supported version:** the latest release (v2.4).
 
 **Reporting a vulnerability:** please open a private report through the repository's *Security → Report a vulnerability* page rather than a public issue. Include steps to reproduce and the version number.
 

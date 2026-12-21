@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.4 - Group users by department
+- **Group by department on Users and Former Users**, the same switch the Issuance Sheet has. Each department gets a banner with its name and head-count (e.g. *Accounts & Finance · 12 users*). Departments run A to Z with people who have none at the end, and clicking a column header sorts the people inside each department. It is on by default; switch it off for the flat list.
+- Search, the department filter, *No equipment*, select-all, shift-click range selection and bulk actions all work with the grouped view.
+
 ## v2.3 - Update check that works behind firewalls
 - **Fixed: "Could not reach GitHub. Check your internet connection." on office networks.** That one message hid the real cause. The app's own connection (unlike a browser) does not use a proxy auto-config script, sign-in or every certificate your network pushes to browsers, so a firewall or proxy that inspects HTTPS, filters `api.github.com`, or holds the request makes the check fail even though GitHub opens fine in a browser.
 - **Second route.** If the GitHub API is blocked, the app asks `github.com` itself for the latest release tag, which web filters usually allow.
