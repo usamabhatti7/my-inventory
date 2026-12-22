@@ -48,6 +48,12 @@ function ago(ts) {
   if (s < 60) return "just now"; if (s < 3600) return Math.floor(s / 60) + " min ago"; if (s < 86400) return Math.floor(s / 3600) + " h ago";
   if (s < 172800) return "yesterday"; return t.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
+/* Activity times: relative ("4 h ago") or exact date and time, one switch shared by the Dashboard and the Activity page */
+let ACT_EXACT = (() => { try { return localStorage.getItem("mi_act_exact") === "1"; } catch { return false; } })();
+const setActExact = on => { ACT_EXACT = on; try { localStorage.setItem("mi_act_exact", on ? "1" : "0"); } catch { } };
+const whenHtml = ts => ACT_EXACT ? `<time class="exact" title="${esc(ago(ts))}"><b>${esc(String(ts).slice(0, 10))}</b><br>${esc(String(ts).slice(11, 19))}</time>` : `<time title="${esc(ts)}">${ago(ts)}</time>`;
+const exactSwitch = () => `<label class="switch act-sw"><input type="checkbox" id="act-exact" ${ACT_EXACT ? "checked" : ""}><i></i> Exact date &amp; time</label>`;
+const feedHtml = list => list.map(r => { const [c, i] = ACT_STYLE(r.action); return `<div class="it">${dot(c, i)}<div><b>${esc(r.action)}</b><br><span class="mute">${esc(r.detail)}</span></div>${whenHtml(r.ts)}</div>`; }).join("") || '<div class="mute">Nothing yet</div>';
 /* Update check through the browser's own connection (uses Windows proxy, certificates and sign-in) when the app's cannot reach GitHub */
 async function browserUpdateCheck(r) {
   try {
@@ -438,8 +444,9 @@ VIEWS.dashboard = async () => {
     <div class="card"><h3>${ic("activity")} Status overview</h3><div class="donut-wrap"><div class="donut"><svg width="170" height="170" viewBox="0 0 170 170"><circle cx="85" cy="85" r="${R}" stroke="var(--card2)"/>${segs}</svg><div class="mid"><b data-count="${d.assets}">0</b><span>assets</span></div></div><div class="legend" style="flex:1;min-width:150px">${d.by_status.map(s => `<div><i style="background:${colors[s.name] || "#999"}"></i>${esc(s.name)}<b>${s.n}</b></div>`).join("")}</div></div></div></div>
     <div class="grid g2" style="margin-top:16px"><div class="card"><h3>${ic("building")} Assets by department</h3>${d.by_department.map(c => `<div class="bar-row"><div class="nm" title="${esc(c.name)}">${esc(c.name)}</div><div class="bar"><i data-w="${100 * c.n / maxD}"></i></div><div class="v">${c.n}</div></div>`).join("") || '<div class="mute">No data yet</div>'}</div>
     <div class="card"><h3>${ic("alert")} Needs attention</h3>${items.map((x, i) => `<div class="alert-item" data-act="alert" data-t="${esc(x[4])}">${dot(x[0], x[1])}<div><b>${esc(x[2])}</b><small>${esc(x[3])}</small></div></div>`).join("") || `<div class="good">${ic("shield")} All clear — nothing needs attention.</div>`}</div></div>
-    <div class="card" style="margin-top:16px"><h3>${ic("activity")} Recent activity</h3><div class="feed">${d.recent.map(r => { const [c, i] = ACT_STYLE(r.action); return `<div class="it">${dot(c, i)}<div><b>${esc(r.action)}</b><br><span class="mute">${esc(r.detail)}</span></div><time>${ago(r.ts)}</time></div>`; }).join("") || '<div class="mute">Nothing yet</div>'}</div></div>`;
+    <div class="card" style="margin-top:16px"><h3>${ic("activity")} Recent activity${exactSwitch()}</h3><div class="feed" id="d-feed">${feedHtml(d.recent)}</div></div>`;
   window._stats = stats;
+  $("#act-exact").onchange = e => { setActExact(e.target.checked); $("#d-feed").innerHTML = feedHtml(d.recent); };
   $$("[data-count]", v).forEach(el => countUp(el, +el.dataset.count));
   requestAnimationFrame(() => setTimeout(() => { $$("[data-w]", v).forEach(el => el.style.width = el.dataset.w + "%"); $$("circle[data-len]", v).forEach(c => c.style.strokeDasharray = `${c.dataset.len} ${c.dataset.c}`); }, 120));
 };
@@ -555,9 +562,10 @@ VIEWS.departments = async () => {
 
 VIEWS.activity = async () => {
   const v = $("#view"), rows = await api("GET", "log?limit=400");
-  v.innerHTML = `<div class="toolbar"><div class="search">${ic("search")}<input id="l-q" placeholder="Filter activity…"></div><span class="sp"></span><span class="mute">${rows.length} most recent events</span></div><div class="card feed" id="l-list"></div>`;
-  const draw = q => { const f = rows.filter(r => (r.action + " " + r.detail).toLowerCase().includes(q.toLowerCase())); $("#l-list").innerHTML = f.map((r, i) => { const [c, ico] = ACT_STYLE(r.action); return `<div class="it" style="animation:rowIn .35s var(--ease) both;animation-delay:${Math.min(i, 20) * 20}ms">${dot(c, ico)}<div><b>${esc(r.action)}</b><br><span class="mute">${esc(r.detail)}</span></div><time title="${esc(r.ts)}">${ago(r.ts)}</time></div>`; }).join("") || emptyState("No activity", ""); };
+  v.innerHTML = `<div class="toolbar"><div class="search">${ic("search")}<input id="l-q" placeholder="Filter activity…"></div><span class="sp"></span>${exactSwitch()}<span class="mute">${rows.length} most recent events</span></div><div class="card feed" id="l-list"></div>`;
+  const draw = q => { const f = rows.filter(r => (r.action + " " + r.detail).toLowerCase().includes(q.toLowerCase())); $("#l-list").innerHTML = f.map((r, i) => { const [c, ico] = ACT_STYLE(r.action); return `<div class="it" style="animation:rowIn .35s var(--ease) both;animation-delay:${Math.min(i, 20) * 20}ms">${dot(c, ico)}<div><b>${esc(r.action)}</b><br><span class="mute">${esc(r.detail)}</span></div>${whenHtml(r.ts)}</div>`; }).join("") || emptyState("No activity", ""); };
   $("#l-q").oninput = debounce(e => draw(e.target.value)); draw("");
+  $("#act-exact").onchange = e => { setActExact(e.target.checked); draw($("#l-q").value); };
 };
 
 VIEWS.settings = async () => {

@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.6 - Exact date and time in activity
+- **New switch: *Exact date & time*** on the Dashboard's *Recent activity* and on the Activity page. Off shows the friendly "4 h ago"; on shows the date and the time each action happened (for example `2026-12-22` and `14:35:08` stacked in the right-hand column). Hovering a time always shows the other form.
+- The switch is shared by both places and remembered the next time you open the app.
+
 ## v2.5 - No duplicate users
 - **Employee ID is now unique.** Adding or editing a user with an ID that already belongs to someone (active or former, ignoring spaces and leading zeros, so `4294`, ` 4294 ` and `04294` match) is refused and tells you who has it.
 - **Same name asks first.** Creating or renaming a user to a name that already exists (`umair  shoaib` = `Umair Shoaib`, and `M. Dawood Anwar` = `Muhammad Dawood Anwar`) shows a *Possible duplicate user* box with the existing person's details; you can cancel, or continue if they really are different people. Two people with the same name who each have a different Employee ID are never flagged. Editing other details of someone who already looks like a duplicate is not blocked.

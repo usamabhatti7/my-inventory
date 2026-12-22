@@ -75,7 +75,7 @@ Most IT teams track equipment in an Excel sheet that slowly goes stale. MyInvent
 | 🏢 **Departments** | Add, edit and delete departments. Deleting one that still has people asks where to move them. |
 | 🔁 **Issue / Transfer / Return** | One click to hand equipment to someone, move it between people, or return it to stock — every step is recorded. |
 | ↩️ **Undo / Redo** | Every change to assets, users, departments and categories can be undone and redone — a returned laptop, a deleted user, a bulk transfer, even *Reset all data*. Use the toolbar buttons, the **Undo** button on the confirmation toast, or <kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Ctrl</kbd> + <kbd>Y</kbd>. The last 50 steps are kept while the app is open. |
-| 🕘 **Activity log** | A full audit trail of who got what and when. Undo and redo are logged too, and nothing in the log is ever erased by an undo. |
+| 🕘 **Activity log** | A full audit trail of who got what and when, shown as "4 h ago" or, with one switch, the exact date and time. Undo and redo are logged too, and nothing in the log is ever erased by an undo. |
 | 🎨 **Appearance** | Light / dark / follow Windows, 8 colour presets, custom colours for accents, sidebar and surfaces, corner roundness, animations on/off. Saved with your data. |
 | ⚙️ **Settings** | Manage equipment categories, import / export Excel, backup & restore the database. |
 | 🔎 **Quick search** | Press <kbd>Ctrl</kbd> + <kbd>K</kbd> to jump to any asset, user, department or page. |
@@ -149,8 +149,8 @@ This produces `dist\MyInventory_Setup_vX.Y.exe` (installer) and `dist\MyInventor
 **Publish a release on GitHub** — push a version tag and the included workflow builds the installer and attaches it to a new Release (this is what powers the download button above):
 
 ```bash
-git tag -a v2.5 -m "MyInventory v2.5"
-git push origin v2.5
+git tag -a v2.6 -m "MyInventory v2.6"
+git push origin v2.6
 ```
 
 <details>
