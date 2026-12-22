@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.7 - Date and time format
+- **Exact activity times now read `DD:MM:YYYY` with a 12-hour clock and AM/PM**, for example `22:12:2026` above `2:35:08 PM`, instead of `2026-12-22` and `14:35:08`.
+- The same format is used in the *History* and *Recent activity* timelines of the user and asset panels and in the hover tooltips, so every timestamp in the app looks the same.
+
 ## v2.6 - Exact date and time in activity
 - **New switch: *Exact date & time*** on the Dashboard's *Recent activity* and on the Activity page. Off shows the friendly "4 h ago"; on shows the date and the time each action happened (for example `2026-12-22` and `14:35:08` stacked in the right-hand column). Hovering a time always shows the other form.
 - The switch is shared by both places and remembered the next time you open the app.

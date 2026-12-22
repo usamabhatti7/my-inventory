@@ -51,7 +51,11 @@ function ago(ts) {
 /* Activity times: relative ("4 h ago") or exact date and time, one switch shared by the Dashboard and the Activity page */
 let ACT_EXACT = (() => { try { return localStorage.getItem("mi_act_exact") === "1"; } catch { return false; } })();
 const setActExact = on => { ACT_EXACT = on; try { localStorage.setItem("mi_act_exact", on ? "1" : "0"); } catch { } };
-const whenHtml = ts => ACT_EXACT ? `<time class="exact" title="${esc(ago(ts))}"><b>${esc(String(ts).slice(0, 10))}</b><br>${esc(String(ts).slice(11, 19))}</time>` : `<time title="${esc(ts)}">${ago(ts)}</time>`;
+/* stored stamps look like "2026-12-22 14:35:08"; shown as DD:MM:YYYY and a 12-hour clock with AM/PM */
+const fmtDate = ts => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(ts)); return m ? `${m[3]}:${m[2]}:${m[1]}` : ""; };
+const fmtTime = ts => { const m = /[ T](\d\d):(\d\d)(?::(\d\d))?/.exec(String(ts)); if (!m) return ""; const h = +m[1]; return `${h % 12 || 12}:${m[2]}:${m[3] || "00"} ${h >= 12 ? "PM" : "AM"}`; };
+const fmtStamp = ts => `${fmtDate(ts)} ${fmtTime(ts)}`.trim();
+const whenHtml = ts => ACT_EXACT ? `<time class="exact" title="${esc(ago(ts))}"><b>${esc(fmtDate(ts))}</b><br>${esc(fmtTime(ts))}</time>` : `<time title="${esc(fmtStamp(ts))}">${ago(ts)}</time>`;
 const exactSwitch = () => `<label class="switch act-sw"><input type="checkbox" id="act-exact" ${ACT_EXACT ? "checked" : ""}><i></i> Exact date &amp; time</label>`;
 const feedHtml = list => list.map(r => { const [c, i] = ACT_STYLE(r.action); return `<div class="it">${dot(c, i)}<div><b>${esc(r.action)}</b><br><span class="mute">${esc(r.detail)}</span></div>${whenHtml(r.ts)}</div>`; }).join("") || '<div class="mute">Nothing yet</div>';
 /* Update check through the browser's own connection (uses Windows proxy, certificates and sign-in) when the app's cannot reach GitHub */
@@ -385,7 +389,7 @@ async function openUser(id) {
   <div class="u-stats"><div><b>${u.assets.length}</b><small>Items held</small></div><div><b>${comp}</b><small>Computers</small></div><div><b>${esc(since || "—")}</b><small>Holding since</small></div></div>
   <dl class="kv">${kv}</dl>
   <div class="dr-sec">Equipment held (${u.assets.length})</div>${lines || '<div class="empty" style="padding:26px">No equipment issued yet.</div>'}
-  <div class="dr-sec">Recent activity</div><div class="timeline">${hist.map(h => `<div class="t"><b>${esc(h.action)}</b> — ${esc(h.detail)}<br><small>${ago(h.ts)} · ${esc(h.ts)}</small></div>`).join("") || "<small>No activity yet</small>"}</div>`);
+  <div class="dr-sec">Recent activity</div><div class="timeline">${hist.map(h => `<div class="t"><b>${esc(h.action)}</b> — ${esc(h.detail)}<br><small>${ago(h.ts)} · ${esc(fmtStamp(h.ts))}</small></div>`).join("") || "<small>No activity yet</small>"}</div>`);
   window._user = u;
   $$(".ac-ck").forEach(c => c.onchange = () => { const n = $$(".ac-ck:checked").length, b = $("#tr-btn"); if (b) b.innerHTML = `${ic("userplus")} ${n ? `Transfer ${n} selected` : "Transfer all"}`; });
 }
@@ -405,7 +409,7 @@ async function openAsset(id) {
   openDrawer(`<div class="dr-head"><span class="avatar" style="background:var(--grad);width:54px;height:54px">${ic(catIcon(a.category), 24)}</span><div><h2>${esc(a.tag)}</h2><p>${esc(a.model || a.category)}</p></div></div>
   ${badge(a.status)} ${a.employee_name ? `<a style="cursor:pointer;color:var(--brand);margin-left:8px" data-act="open-user" data-id="${a.employee_id}">→ ${esc(a.employee_name)}</a>` : ""}
   <div class="dr-acts"><button class="btn primary sm" data-act="assign" data-id="${id}">${ic("userplus")} ${a.employee_id ? "Transfer" : "Issue"}</button>${a.employee_id ? `<button class="btn sm" data-act="ret-asset" data-id="${id}">${ic("undo")} Return</button>` : ""}<button class="btn sm" data-act="edit-asset" data-id="${id}">${ic("edit")} Edit</button><button class="btn sm danger" data-act="del-asset" data-id="${id}">${ic("trash")} Delete</button></div>
-  <dl class="kv">${kv}</dl><div class="dr-sec">History</div><div class="timeline">${hist.map(h => `<div class="t"><b>${esc(h.action)}</b> — ${esc(h.detail)}<br><small>${ago(h.ts)} · ${esc(h.ts)}</small></div>`).join("") || "<small>No history</small>"}</div>`);
+  <dl class="kv">${kv}</dl><div class="dr-sec">History</div><div class="timeline">${hist.map(h => `<div class="t"><b>${esc(h.action)}</b> — ${esc(h.detail)}<br><small>${ago(h.ts)} · ${esc(fmtStamp(h.ts))}</small></div>`).join("") || "<small>No history</small>"}</div>`);
   window._asset = a;
 }
 function printUser(u) {
