@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.5 - No duplicate users
+- **Employee ID is now unique.** Adding or editing a user with an ID that already belongs to someone (active or former, ignoring spaces and leading zeros, so `4294`, ` 4294 ` and `04294` match) is refused and tells you who has it.
+- **Same name asks first.** Creating or renaming a user to a name that already exists (`umair  shoaib` = `Umair Shoaib`, and `M. Dawood Anwar` = `Muhammad Dawood Anwar`) shows a *Possible duplicate user* box with the existing person's details; you can cancel, or continue if they really are different people. Two people with the same name who each have a different Employee ID are never flagged. Editing other details of someone who already looks like a duplicate is not blocked.
+- **Excel import no longer clones people.** A row is matched to an existing user by Employee ID, or by name when either side has no ID, and a blank-ID row followed by the same person with an ID becomes one user with the ID filled in. The import message tells you how many existing users were reused. (Importing still adds the sheet's equipment, so use it on new people or an empty database.)
+- **Find and merge the duplicates you already have:** a banner on the Users page and *Settings → Backup & data → Find duplicate users*. Groups with the same Employee ID are ticked as *Certain*; same-name groups are *Possible* and unticked. Pick the record to keep (the most complete one is pre-selected); its equipment stays, the other records' equipment moves to it, blank details are filled in, and the whole merge is one **Undo** step.
+- Covered by `tools/test_duplicates.py` (34 checks).
+
 ## v2.4 - Group users by department
 - **Group by department on Users and Former Users**, the same switch the Issuance Sheet has. Each department gets a banner with its name and head-count (e.g. *Accounts & Finance · 12 users*). Departments run A to Z with people who have none at the end, and clicking a column header sorts the people inside each department. It is on by default; switch it off for the flat list.
 - Search, the department filter, *No equipment*, select-all, shift-click range selection and bulk actions all work with the grouped view.

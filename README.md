@@ -71,7 +71,7 @@ Most IT teams track equipment in an Excel sheet that slowly goes stale. MyInvent
 | 📊 **Dashboard** | Live totals, assets by category / status / department, and a **Needs attention** list: duplicate MAC addresses, expiring warranties, users who left but still hold equipment. |
 | 📋 **Issuance Sheet** | The classic master sheet — one row per device with specs, MAC, peripherals and status. Group by department, search, filter, sort, export to Excel. |
 | 💻 **Assets** | Laptops, desktops, Macs, monitors, keyboards, mice, headphones, phones, USB/HDD, printers… Auto asset tags (`LAP-0001`), serial, MAC, specs, purchase date, warranty, ownership (company / personal). |
-| 👥 **Users** | Add, edit and delete the people who receive equipment. See what each person holds, issue or return items, **print a signed issuance form**. Flip on **Group by department** to see everyone under their department, with a head-count on each banner. |
+| 👥 **Users** | Add, edit and delete the people who receive equipment. See what each person holds, issue or return items, **print a signed issuance form**. Duplicates are blocked (Employee ID) or questioned (same name) as you type, and *Find duplicate users* merges the ones already there. Flip on **Group by department** to see everyone under their department, with a head-count on each banner. |
 | 🏢 **Departments** | Add, edit and delete departments. Deleting one that still has people asks where to move them. |
 | 🔁 **Issue / Transfer / Return** | One click to hand equipment to someone, move it between people, or return it to stock — every step is recorded. |
 | ↩️ **Undo / Redo** | Every change to assets, users, departments and categories can be undone and redone — a returned laptop, a deleted user, a bulk transfer, even *Reset all data*. Use the toolbar buttons, the **Undo** button on the confirmation toast, or <kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Ctrl</kbd> + <kbd>Y</kbd>. The last 50 steps are kept while the app is open. |
@@ -149,8 +149,8 @@ This produces `dist\MyInventory_Setup_vX.Y.exe` (installer) and `dist\MyInventor
 **Publish a release on GitHub** — push a version tag and the included workflow builds the installer and attaches it to a new Release (this is what powers the download button above):
 
 ```bash
-git tag -a v2.4 -m "MyInventory v2.4"
-git push origin v2.4
+git tag -a v2.5 -m "MyInventory v2.5"
+git push origin v2.5
 ```
 
 <details>
@@ -161,7 +161,7 @@ main.py          launcher: starts the local server and opens the app window
 server.py        SQLite database, JSON API, Excel import/export, backup
 web/             the user interface (index.html, app.css, app.js — no frameworks)
 assets/          logo (svg / png / ico)
-tools/           demo data generator, security check, and tests for undo/redo, keyboard/mouse import and update checks
+tools/           demo data generator, security check, and tests for undo/redo, keyboard/mouse import, update checks and duplicate users
 docs/            screenshots and the v2.0 security audit report
 installer.iss    Inno Setup script (Control Panel entry, Start Menu, shortcuts)
 build_exe.bat    one-click build for Windows

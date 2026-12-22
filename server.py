@@ -1,11 +1,11 @@
 """MyInventory backend: SQLite + JSON API (stdlib only, plus openpyxl for Excel)."""
-import urllib.parse, hmac, io, json, os, re, secrets, webbrowser, shutil, sqlite3, sys, tempfile, threading, time, datetime, traceback, zipfile
+import unicodedata, urllib.parse, hmac, io, json, os, re, secrets, webbrowser, shutil, sqlite3, sys, tempfile, threading, time, datetime, traceback, zipfile
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 APP_NAME = "MyInventory"
-VERSION = "2.4"
+VERSION = "2.5"
 GITHUB_URL = "https://github.com/usamabhatti7"
 MAX_JSON = 2 * 1024 * 1024          # largest accepted JSON request body
 MAX_UPLOAD = 64 * 1024 * 1024       # largest accepted Excel import / backup restore
@@ -54,7 +54,7 @@ def today(): return datetime.date.today().isoformat()
 def clean(v): return re.sub(r"\s+", " ", str(v if v is not None else "").replace("\t", " ")).strip()
 
 class ApiError(Exception):
-    def __init__(self, msg, code=400): super().__init__(msg); self.code = code
+    def __init__(self, msg, code=400, extra=None): super().__init__(msg); self.code = code; self.extra = extra or {}
 
 def log_error():
     """Keep tracebacks on disk (never sent to the browser)."""
@@ -173,6 +173,74 @@ def release(c, aid, status="In Stock"):
     c.execute("UPDATE assets SET employee_id=NULL,status=?,assigned_date='' WHERE id=?", (status, aid))
     log(c, "Returned", f"{a['tag']} returned" + (f" by {a['en']}" if a["en"] else ""), aid, a["employee_id"])
 
+# ---------------------------------------------------------------- duplicate users (v2.5)
+_MUHAMMAD = {"m", "md", "mohd", "mohammad", "mohammed", "muhammad", "muhammed", "mohamad", "mohamed"}
+
+def norm_name(s):
+    """'M. Dawood  Anwar' and 'muhammad dawood anwar' are the same name."""
+    s = unicodedata.normalize("NFKC", s or "").casefold()
+    return " ".join("muhammad" if t in _MUHAMMAD else t for t in re.sub(r"[.,'\u2019`_-]+", " ", s).split())
+
+def norm_code(s):
+    """'04294', ' 4294 ' and '4294' are the same Employee ID."""
+    s = re.sub(r"\s+", "", s or "").casefold()
+    return str(int(s)) if s.isdigit() else s
+
+def _brief(e):
+    return {k: e.get(k) for k in ("id", "name", "emp_code", "department", "designation", "location", "status", "asset_count")}
+
+def user_conflicts(c, name, code, exclude=None):
+    """Existing users (active or former) that clash with this name / Employee ID.
+    same_code: certain duplicate. same_name: possible duplicate (two people who both have, and differ in, an Employee ID are not)."""
+    nn, nc = norm_name(name), norm_code(code); same_code, same_name = [], []
+    for e in rows(c, EMP_SQL + " ORDER BY e.id"):
+        if e["id"] == exclude: continue
+        ec = norm_code(e["emp_code"])
+        if nc and ec == nc: same_code.append(e)
+        elif nn and norm_name(e["name"]) == nn and not (nc and ec and nc != ec): same_name.append(e)
+    return same_code, same_name
+
+def find_duplicate_users(c):
+    emps = rows(c, EMP_SQL + " ORDER BY e.id")
+    for e in emps: e["_nn"], e["_nc"] = norm_name(e["name"]), norm_code(e["emp_code"])
+    groups, used, by_code, by_name = [], set(), {}, {}
+    for e in emps:
+        if e["_nc"]: by_code.setdefault(e["_nc"], []).append(e)
+    for mem in by_code.values():
+        if len(mem) > 1: groups.append(("code", f"Same Employee ID {mem[0]['emp_code']}", mem)); used |= {m["id"] for m in mem}
+    for e in emps:
+        if e["id"] not in used and e["_nn"]: by_name.setdefault(e["_nn"], []).append(e)
+    for mem in by_name.values():
+        if len(mem) > 1 and len({m["_nc"] for m in mem if m["_nc"]}) <= 1: groups.append(("name", f"Same name: {mem[0]['name']}", mem))
+    score = lambda e: (100 if e["_nc"] else 0) + (50 if e["status"] == "Active" else 0) + 5 * sum(bool(e[k]) for k in ("designation", "location", "email", "phone", "department_id")) + e["asset_count"]
+    out = [{"kind": k, "label": lbl, "keep": max(mem, key=score)["id"], "users": [_brief(m) for m in mem]} for k, lbl, mem in groups]
+    out.sort(key=lambda g: (g["kind"] != "code", g["label"].lower()))
+    return {"count": len(out), "groups": out}
+
+def merge_users(c, merges):
+    """Fold duplicate users into one record: equipment moves to the kept user, blank fields are filled from the duplicates."""
+    all_ids = {r["id"] for r in rows(c, "SELECT id FROM employees")}; seen, plan = set(), []
+    for m in merges or []:
+        keep, rem = int(m["keep"]), [int(x) for x in m.get("remove", [])]
+        if not rem or keep in rem: raise ApiError("Invalid merge request")
+        for x in [keep] + rem:
+            if x not in all_ids or x in seen: raise ApiError("Invalid merge request")
+            seen.add(x)
+        plan.append((keep, rem))
+    if not plan: raise ApiError("Nothing to merge")
+    log(c, "Merge", f"Merged {sum(len(r) for _, r in plan)} duplicate user(s) into {len(plan)} record(s)")
+    removed = moved = 0
+    for keep, rem in plan:
+        k = one(c, "SELECT * FROM employees WHERE id=?", (keep,))
+        for rid in rem:
+            r = one(c, "SELECT * FROM employees WHERE id=?", (rid,))
+            for col in ("emp_code", "designation", "location", "email", "phone", "department_id"):
+                if not k[col] and r[col]: c.execute(f"UPDATE employees SET {col}=? WHERE id=?", (r[col], keep)); k[col] = r[col]
+            n = c.execute("UPDATE assets SET employee_id=? WHERE employee_id=?", (keep, rid)).rowcount
+            c.execute("DELETE FROM employees WHERE id=?", (rid,)); removed += 1; moved += n
+            log(c, "Users merged", f"{r['name']} merged into {k['name']} ({n} item(s) moved)", None, keep)
+    return {"merged": removed, "moved": moved}
+
 def save_employee(c, data, eid=None):
     name = clean(data.get("name"))
     if not name: raise ApiError("Name is required")
@@ -180,12 +248,25 @@ def save_employee(c, data, eid=None):
     dep = int(dep) if dep else None
     d = {k: clean(data.get(k)) for k in ("emp_code", "designation", "location", "email", "phone")}
     status = data.get("status") if data.get("status") in ("Active", "Inactive") else "Active"
+    old = None
+    if eid is not None:
+        old = one(c, "SELECT name,emp_code FROM employees WHERE id=?", (eid,))
+        if not old: raise ApiError("User not found", 404)
+    code_changed = old is None or norm_code(old["emp_code"]) != norm_code(d["emp_code"])
+    name_changed = old is None or norm_name(old["name"]) != norm_name(name)
+    if code_changed or name_changed:                         # editing an unrelated field of an existing look-alike is never blocked
+        same_code, same_name = user_conflicts(c, name, d["emp_code"], eid)
+        if same_code and code_changed:
+            e = same_code[0]
+            raise ApiError(f"Employee ID {d['emp_code']} already belongs to {e['name']}" + (f" ({e['department']})" if e["department"] else "") + (", a former user" if e["status"] == "Inactive" else "") + ".",
+                           409, {"duplicate": "code", "matches": [_brief(x) for x in same_code]})
+        if same_name and not data.get("force"):
+            raise ApiError(f"A user named {same_name[0]['name']} already exists.", 409, {"duplicate": "name", "matches": [_brief(x) for x in same_name]})
     if eid is None:
         cur = c.execute("INSERT INTO employees(emp_code,name,designation,department_id,location,email,phone,status,created) VALUES (?,?,?,?,?,?,?,?,?)",
                         (d["emp_code"], name, d["designation"], dep, d["location"], d["email"], d["phone"], status, now()))
         eid = cur.lastrowid; log(c, "User added", name, None, eid)
     else:
-        if not one(c, "SELECT 1 x FROM employees WHERE id=?", (eid,)): raise ApiError("User not found", 404)
         c.execute("UPDATE employees SET emp_code=?,name=?,designation=?,department_id=?,location=?,email=?,phone=?,status=? WHERE id=?",
                   (d["emp_code"], name, d["designation"], dep, d["location"], d["email"], d["phone"], status, eid))
         log(c, "User edited", name, None, eid)
@@ -456,9 +537,15 @@ def import_xlsx(c, raw):
         return cats[n]
     names = {"device provided": "device", "mac address": "mac", "model": "model", "cpu": "cpu", "storage + memory": "ram",
              "display": "display", "mouse keyboard": "kbm", "mousepad": "pad", "headphones": "hp", "mobile": "mob", "usb/hdd": "usb", "status": "status"}
-    stats = {"users": 0, "assets": 0, "skipped": 0, "duplicates": 0}
+    stats = {"users": 0, "assets": 0, "skipped": 0, "duplicates": 0, "existing": 0}
     depts = {r["name"].lower(): r["id"] for r in rows(c, "SELECT id,name FROM departments")}
-    emps = {(r["emp_code"], r["name"].lower()): r["id"] for r in rows(c, "SELECT id,emp_code,name FROM employees")}
+    people = rows(c, "SELECT id,emp_code,name FROM employees"); pre_existing = {p["id"] for p in people}; reused = set()
+    by_code, by_name, code_of = {}, {}, {}
+    def register(eid, code, name):
+        code_of[eid] = norm_code(code)
+        if code_of[eid]: by_code.setdefault(code_of[eid], eid)
+        by_name.setdefault(norm_name(name), []).append(eid)
+    for p in people: register(p["id"], p["emp_code"], p["name"])
     macs = {r[0] for r in c.execute("SELECT lower(mac) FROM assets WHERE mac<>''")}
     def add_asset(cat, emp, model="", status="Assigned", own="Company", **kw):
         cid = cat_id(cat)
@@ -484,13 +571,19 @@ def import_xlsx(c, raw):
             dev, name = g("device"), cells[1] if len(cells) > 1 else ""
             if not dev or not name or dev.lower().startswith(("total", "head office")): stats["skipped"] += 1; continue
             inactive = g("status").lower() == "inactive"
-            key = (cells[0], name.lower())
-            if key not in emps:
-                emps[key] = c.execute("INSERT INTO employees(emp_code,name,designation,department_id,location,status,created) VALUES (?,?,?,?,?,?,?)",
+            nc = norm_code(cells[0]); eid = by_code.get(nc) if nc else None          # same Employee ID = same person
+            if eid is None:                                                       # else same name, unless both have different IDs
+                eid = next((i for i in by_name.get(norm_name(name), []) if not (nc and code_of[i] and code_of[i] != nc)), None)
+                if eid is not None and nc and not code_of[eid]:
+                    c.execute("UPDATE employees SET emp_code=? WHERE id=?", (cells[0], eid)); code_of[eid] = nc; by_code.setdefault(nc, eid)
+            if eid is None:
+                eid = c.execute("INSERT INTO employees(emp_code,name,designation,department_id,location,status,created) VALUES (?,?,?,?,?,?,?)",
                     (cells[0], name, cells[2], depts.get(dept.lower()), loc, "Inactive" if inactive else "Active", now())).lastrowid
-                stats["users"] += 1
-            elif inactive: c.execute("UPDATE employees SET status='Inactive' WHERE id=?", (emps[key],))
-            eid = emps[key]; st = "Inactive" if inactive else "Assigned"
+                register(eid, cells[0], name); stats["users"] += 1
+            else:
+                if eid in pre_existing: reused.add(eid)
+                if inactive: c.execute("UPDATE employees SET status='Inactive' WHERE id=?", (eid,))
+            st = "Inactive" if inactive else "Assigned"
             cat, own = _norm_type(dev); mac = g("mac").lower()
             if mac and mac in macs: stats["duplicates"] += 1; mac = ""
             elif mac: macs.add(mac)
@@ -508,7 +601,8 @@ def import_xlsx(c, raw):
                 if g(key2).lower() in ("yes", "y"): add_asset(k, eid, "", st)
             u = g("usb")
             if u and u.lower() not in ("no", "none", "n/a"): add_asset("USB/HDD", eid, u, st)
-    log(c, "Import", f"Excel import: {stats['users']} users, {stats['assets']} assets")
+    stats["existing"] = len(reused)
+    log(c, "Import", f"Excel import: {stats['users']} users, {stats['assets']} assets" + (f"; {stats['existing']} user(s) already existed and were reused" if reused else ""))
     return stats
 
 def export_xlsx(c, kind, q):
@@ -713,7 +807,7 @@ class Handler(BaseHTTPRequestHandler):
             finally: c.close()
             if isinstance(res, tuple): return self._send(200, res[0], res[1], res[2])
             self._send(200, res if res is not None else {"ok": True})
-        except ApiError as e: self._send(e.code, {"error": str(e)})
+        except ApiError as e: self._send(e.code, {"error": str(e), **e.extra})
         except sqlite3.IntegrityError: self._send(409, {"error": "That value conflicts with an existing record."})
         except (ValueError, TypeError, KeyError): log_error(); self._send(400, {"error": "Invalid input."})
         except Exception: log_error(); self._send(500, {"error": "Something went wrong. Details were saved to error.log in the MyInventory data folder."})
@@ -741,6 +835,7 @@ class Handler(BaseHTTPRequestHandler):
         if r == "check-update": return check_update()
         if r == "history" and m == "GET": return HISTORY.status()
         if r == "repair" and sub == "peripherals": return repair_peripherals(c, apply=(m == "POST"))
+        if r == "repair" and sub == "duplicate-users": return find_duplicate_users(c) if m == "GET" else merge_users(c, body.get("merges"))
         if r in ("undo", "redo") and m == "POST": return HISTORY.step(c, r)
         if r == "open-url" and m == "POST":
             pu = urlparse(str(body.get("url", "")))

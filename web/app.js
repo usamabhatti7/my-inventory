@@ -60,6 +60,27 @@ async function browserUpdateCheck(r) {
   } catch { return null; }
 }
 
+/* ============ duplicate users (v2.5) ============ */
+async function dupNote() {
+  try {
+    const r = await api("GET", "repair/duplicate-users"), el = $("#u-dups"); if (!el) return;
+    el.innerHTML = r.count ? `<div class="note-bar">${ic("alert")}<span><b>${r.count}</b> possible duplicate ${r.count === 1 ? "user" : "users"} found.</span><span class="sp"></span><button class="btn sm" data-act="find-dups">Review &amp; merge</button></div>` : "";
+  } catch { }
+}
+async function reviewDups() {
+  const r = await api("GET", "repair/duplicate-users");
+  if (!r.count) return toast("No duplicate users found");
+  const grp = (g, gi) => `<div class="dup-grp"><label class="dup-head"><input type="checkbox" class="dg-on" data-g="${gi}" ${g.kind === "code" ? "checked" : ""}><b>${esc(g.label)}</b><span class="badge ${g.kind === "code" ? "b-Repair" : "b-Assigned"}">${g.kind === "code" ? "Certain" : "Possible"}</span></label>${g.users.map(u => `<label class="dup-row"><input type="radio" name="keep-${gi}" value="${u.id}" ${u.id === g.keep ? "checked" : ""}><span class="dup-main"><b>${esc(u.name)}</b><small>${esc([u.emp_code ? "ID " + u.emp_code : "no ID", u.department || "no department", u.designation, u.status === "Inactive" ? "former user" : ""].filter(Boolean).join(" · "))}</small></span><span class="tag">${u.asset_count} item${u.asset_count === 1 ? "" : "s"}</span></label>`).join("")}</div>`;
+  openModal(`<h2>Duplicate users</h2><p class="sub">${r.count} group${r.count === 1 ? "" : "s"} found. Tick the groups to merge and pick the record to keep: its equipment stays, the others' equipment moves to it, and blank details are filled in. You can undo this.</p><div class="dup-list">${r.groups.map(grp).join("")}</div><div class="modal-foot"><button class="btn" data-act="closemodal">Cancel</button><button class="btn primary" id="dg-go">Merge selected</button></div>`);
+  $("#dg-go").onclick = async () => {
+    const merges = $$(".dg-on").filter(x => x.checked).map(x => { const keep = +$(`input[name="keep-${x.dataset.g}"]:checked`).value; return { keep, remove: r.groups[+x.dataset.g].users.map(u => u.id).filter(id => id !== keep) }; });
+    if (!merges.length) return toast("Tick at least one group to merge", "err");
+    $("#dg-go").disabled = true;
+    try { const m = await api("POST", "repair/duplicate-users", { merges }); closeModal(); await refresh(true); toast(`Merged ${m.merged} duplicate user${m.merged === 1 ? "" : "s"}; ${m.moved} item${m.moved === 1 ? "" : "s"} moved`); }
+    catch (e) { toast(e.message, "err"); $("#dg-go").disabled = false; }
+  };
+}
+
 /* ============ undo / redo (v2.1) ============ */
 let HIST = { undo: null, redo: null }, undoOffer = 0, histBusy = false, drawerRef = null;
 const clip = s => s.length > 70 ? s.slice(0, 69) + "…" : s;
@@ -81,7 +102,7 @@ async function stepHist(which) {
 }
 async function api(method, url, body, raw) {
   const r = await fetch("/api/" + url, { method, headers: { "Content-Type": raw ? "application/octet-stream" : "application/json" }, body: raw || (body ? JSON.stringify(body) : undefined) });
-  if (!r.ok) { const e = await r.json().catch(() => ({ error: r.statusText })); throw Object.assign(new Error(e.error), { status: r.status }); }
+  if (!r.ok) { const e = await r.json().catch(() => ({ error: r.statusText })); throw Object.assign(new Error(e.error), { status: r.status, data: e }); }
   if (method !== "GET" && !/^(undo|redo|settings|open-url|open-github|restore)/.test(url)) { undoOffer = Date.now(); loadHist(); }
   return (r.headers.get("content-type") || "").includes("json") ? r.json() : r.blob();
 }
@@ -177,7 +198,7 @@ function openForm(title, sub, fields, vals, onSave, okLabel) {
     e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
     const miss = fields.find(f => f.req && !String(d[f.k] ?? "").trim()); if (miss) { toast(`Please choose: ${miss.label}`, "err"); const c = $(`[name="${miss.k}"]`); if (c && c.type === "hidden") c.parentElement.querySelector(".combo-in").focus(); return; }
     const b = $("button.primary", e.target); b.disabled = true;
-    try { await onSave(d); closeModal(); } catch (er) { toast(er.message, "err"); b.disabled = false; }
+    try { if ((await onSave(d)) !== "keep-open") closeModal(); } catch (er) { toast(er.message, "err"); b.disabled = false; }
   };
 }
 const optList = (arr, v = "v", l = "l", blank) => (blank !== undefined ? [{ v: "", l: blank }] : []).concat(arr.map(x => ({ v: x[v], l: x[l] })));
@@ -253,7 +274,16 @@ async function userForm(u = {}) {
     { k: "email", label: "Email", type: "email" }, { k: "phone", label: "Phone" },
     { k: "status", label: "Status", type: "select", options: [{ v: "Active", l: "Active" }, { v: "Inactive", l: "Inactive (left company)" }] }];
   openForm(isNew ? "Add user" : "Edit user", "People who receive IT equipment.", fields, isNew ? { status: "Active", ...u } : u, async d => {
-    isNew ? await api("POST", "employees", d) : await api("PUT", "employees/" + u.id, d); toast(isNew ? "User added" : "User updated"); await refresh(true); if (!isNew && $("#drawer-wrap.open")) openUser(u.id);
+    const save = force => isNew ? api("POST", "employees", { ...d, force }) : api("PUT", "employees/" + u.id, { ...d, force });
+    try { await save(false); }
+    catch (er) {
+      if (!(er.data && er.data.duplicate === "name")) throw er;                      // an Employee ID clash is reported as an error and the form stays open
+      const who = er.data.matches.slice(0, 3).map(x => `<b>${esc(x.name)}</b> — ${esc([x.emp_code ? "ID " + x.emp_code : "no ID", x.department, x.designation, x.status === "Inactive" ? "former user" : ""].filter(Boolean).join(" · "))}`).join("<br>");
+      const go = await confirmBox({ title: "Possible duplicate user", ok: isNew ? "Add anyway" : "Save anyway", msg: `Someone with this name is already in the list:<br><br>${who}<br><br>If it is the same person, cancel and use the existing record. If they are different people, continue (giving each their own Employee ID keeps them apart).` });
+      if (!go) { userForm({ ...u, ...d }); return "keep-open"; }
+      await save(true);
+    }
+    toast(isNew ? "User added" : "User updated"); await refresh(true); if (!isNew && $("#drawer-wrap.open")) openUser(u.id);
   });
 }
 function deptForm(d = {}) {
@@ -482,7 +512,7 @@ async function usersView(MODE) {
   v.innerHTML = `<div class="toolbar"><div class="search">${ic("search")}<input id="u-q" placeholder="${FORMER ? "Search former users…" : "Search name, ID, designation, site…"}" value="${esc(UF.q)}"></div>
    <select id="u-dep"><option value="">All departments</option>${B.departments.map(d => `<option ${UF.department === d.name ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select>
    ${FORMER ? `<label class="switch"><input type="checkbox" id="u-em" ${UF.holding ? "checked" : ""}><i></i> Still holding equipment</label>` : `<label class="switch"><input type="checkbox" id="u-em" ${UF.empty ? "checked" : ""}><i></i> No equipment</label>`}<label class="switch"><input type="checkbox" id="u-grp" ${SORT.users.group ? "checked" : ""}><i></i> Group by department</label><span class="sp"></span><span class="mute" id="u-cnt"></span>
-   <button class="btn" data-act="export-users">${ic("download")} Export</button>${FORMER ? "" : `<button class="btn primary" data-act="new-user">${ic("userplus")} Add user</button>`}</div>${FORMER ? `<div class="note-bar">${ic("userx")}<span>Employees who have <b>left the company</b>. Their history is kept. Collect any equipment they still hold, or <b>Reinstate</b> them if they return.</span></div>` : ""}<div id="u-bulk"></div><div class="card tbl-card"><div class="tbl-scroll" id="u-tbl"></div></div>`;
+   <button class="btn" data-act="export-users">${ic("download")} Export</button>${FORMER ? "" : `<button class="btn primary" data-act="new-user">${ic("userplus")} Add user</button>`}</div><div id="u-dups"></div>${FORMER ? `<div class="note-bar">${ic("userx")}<span>Employees who have <b>left the company</b>. Their history is kept. Collect any equipment they still hold, or <b>Reinstate</b> them if they return.</span></div>` : ""}<div id="u-bulk"></div><div class="card tbl-card"><div class="tbl-scroll" id="u-tbl"></div></div>`;
   const draw = async () => {
     const qs = new URLSearchParams({ q: UF.q, department: UF.department, status: MODE }); [...qs.keys()].forEach(k => !qs.get(k) && qs.delete(k));
     let rows = await api("GET", "employees?" + qs); if (!FORMER && UF.empty) rows = rows.filter(u => !u.asset_count); if (FORMER && UF.holding) rows = rows.filter(u => u.asset_count); DATA.users = rows; usel.clear(); ubulk(); renderU();
@@ -505,7 +535,7 @@ async function usersView(MODE) {
   RENDER.users = renderU;
   $("#u-q").oninput = debounce(e => { UF.q = e.target.value; draw(); }); $("#u-dep").onchange = e => { UF.department = e.target.value; draw(); }; $("#u-em").onchange = e => { UF[FORMER ? "holding" : "empty"] = e.target.checked; draw(); }; $("#u-grp").onchange = e => { SORT.users.group = e.target.checked; renderU(); };
   window.__umode = MODE;
-  await draw();
+  await draw(); if (!FORMER) dupNote();
 }
 
 function ubulk() {
@@ -538,7 +568,8 @@ VIEWS.settings = async () => {
   <div class="set-row"><div class="grow"><b>Issuance master sheet</b><small>Excel with one row per user device</small></div><button class="btn sm" data-act="export-issuance">${ic("download")} Excel</button></div>
   <div class="set-row"><div class="grow"><b>All assets</b></div><button class="btn sm" data-act="export-assets">${ic("download")} Excel</button></div><div class="set-row"><div class="grow"><b>All users</b></div><button class="btn sm" data-act="export-users">${ic("download")} Excel</button></div></div>
   <div class="card"><h3>${ic("shield")} About</h3><div class="about">${logo(56)}<div><b style="font-size:17px">MyInventory</b> <span class="badge b-In-Stock">v${B.version}</span><p>Created by <b>Usama Bhatti</b></p><p>by <b>UB Labs</b></p><p><a class="gh-link" data-act="github" href="${GITHUB}" title="Open on GitHub">${GH_ICON} github.com/usamabhatti7</a></p><p style="margin-top:10px"><button class="btn sm" data-act="check-update">${ic("refresh")} Check for updates</button></p></div></div></div>
-  <div class="card"><h3>${ic("shield")} Backup & data</h3><div class="set-row"><div class="grow"><b>Fix combined keyboard + mouse items</b><small>Splits entries like “Dell Keyboard Logitech Mouse” into separate assets</small></div><button class="btn sm" data-act="fix-periph">${ic("check")} Fix</button></div>
+  <div class="card"><h3>${ic("shield")} Backup & data</h3><div class="set-row"><div class="grow"><b>Find duplicate users</b><small>Lists people entered twice and merges them, keeping their equipment</small></div><button class="btn sm" data-act="find-dups">${ic("users")} Review</button></div>
+  <div class="set-row"><div class="grow"><b>Fix combined keyboard + mouse items</b><small>Splits entries like “Dell Keyboard Logitech Mouse” into separate assets</small></div><button class="btn sm" data-act="fix-periph">${ic("check")} Fix</button></div>
   <div class="set-row"><div class="grow"><b>Backup database</b><small>Download a copy of all your data</small></div><button class="btn sm" data-act="backup">${ic("download")} Backup</button></div>
   <div class="set-row"><div class="grow"><b>Restore from backup</b><small>Replaces everything with the backup file</small></div><button class="btn sm" data-act="restore">${ic("upload")} Restore</button></div>
   <div class="set-row"><div class="grow"><b>Erase all data</b><small>Removes users, departments and assets</small></div><button class="btn sm danger" data-act="reset">${ic("trash")} Erase</button></div></div></div></div>`;
@@ -647,6 +678,7 @@ const A = {
   "print-user": () => printUser(window._user), "dept-users": el => { UF.department = el.dataset.name; UF.q = ""; UF.empty = false; go("users"); },
   stat: el => { const s = window._stats[+el.dataset.i]; AF.q = ""; AF.category = ""; AF.status = ""; AF.unassigned = false; s[5](); go(s[4]); },
   alert: async el => { const [t, id] = el.dataset.t.split(":"); if (t === "search") { AF.q = id + (el.dataset.t.split(":").slice(2).map(x => ":" + x).join("")); AF.status = ""; AF.category = ""; go("assets"); } else if (t === "user") openUser(+id); else if (t === "asset") openAsset(+id); else { UF.empty = true; UF.department = ""; UF.q = ""; go("users"); } },
+  "find-dups": () => reviewDups(),
   "fix-periph": async () => {
     const p = await api("GET", "repair/peripherals");
     if (!p.count) return toast("Nothing to fix: no combined keyboard + mouse items found");
@@ -705,7 +737,7 @@ document.addEventListener("click", async e => {
 $("#file-import").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   openModal(`<h2>Importing…</h2><p class="sub">Reading ${esc(f.name)}</p><div class="spinner"></div>`, true);
-  try { const r = await api("POST", "import", null, await f.arrayBuffer()); closeModal(); toast(`Imported ${r.users} users and ${r.assets} assets` + (r.duplicates ? ` (${r.duplicates} duplicate MACs left blank)` : "")); await refresh(); }
+  try { const r = await api("POST", "import", null, await f.arrayBuffer()); closeModal(); toast(`Imported ${r.users} users and ${r.assets} assets` + (r.existing ? `. ${r.existing} user${r.existing === 1 ? "" : "s"} already existed and ${r.existing === 1 ? "was" : "were"} reused, not duplicated` : "") + (r.duplicates ? ` (${r.duplicates} duplicate MACs left blank)` : "")); await refresh(); }
   catch (er) { closeModal(); toast("Import failed: " + er.message, "err"); }
 };
 $("#file-restore").onchange = async e => {
