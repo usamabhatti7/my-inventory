@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.9 - Equipment by location
+- **New Dashboard card, *Equipment by location*:** how many laptops (or any other type, or all equipment) are at **Head office**, at **other locations**, with **no location set**, and **in stock**, as numbers, percentages and a stacked bar, plus a ranked list of each other location. Pick the type with the chips above it (Laptop is selected first). Clicking a tile or a location opens the matching list in Assets.
+- **Assets page:** a **Location** filter (Head office, Other locations, each location with its count, No location set, In stock) and a **Location** column. The asset panel shows the location too, and the assets Excel export includes it.
+- **How location is decided:** an item is where the person it is issued to works (their *Location* on the Users page). Items not issued to anyone are *In stock*. Retired and lost items are not counted. Spellings are merged ignoring case and spacing (`Head office`, `HEAD  OFFICE`, `HO`, `HQ` and `Head quarters` are all Head office; `Faisalabad` and `faisalabad ` are one place); change a person's location and their equipment moves with them.
+- Covered by `tools/test_locations.py` (21 checks).
+
+## v2.8 - Excel import that understands your sheet, and Laptop Bag
+- **Fixed: importing the Sales sheets gave "Imported 0 users and 0 assets".** The importer only accepted a header row whose first cell was *Department*, and read the ID, name and designation from fixed positions. It now finds the header row on every sheet by its **column titles** (Employee Code, Name, Designation, Location, Department, Device provided, Model, CPU, Storage + Memory, Display, Mouse Keyboard, Mousepad, Headphones, Laptop Bag, USB/HDD, Status and more) in any order, with title rows above it allowed. The original layout still imports as before.
+- **The `Sr` column**: serial numbers (1, 2, 3 ...) are ignored, while values with three or more digits (3007, 7222 ...) are used as Employee IDs, so those people are matched correctly.
+- **Place names under "Device provided"** (as on the Sales B sheet): used as the person's location instead of creating a bogus device type such as "Faisalabad", with the device taken as the sheet's usual one (Laptop). The import message says how many rows this applied to.
+- **Same person on two rows** (same name and same designation, one row with an ID) becomes one user, and the message tells you how many rows were matched this way. Two people with the same name but different IDs or designations stay separate.
+- **Laptop Bag** is now a built-in asset type with its own tags (`BAG-0001` ...) and icon. A *Laptop Bag = Yes* cell creates the asset for that person; existing databases get the category added once on update. The **Issuance Sheet** has a *Laptop bag* column and the Excel export includes it.
+- Display values typed as `15'6"` are stored as `15.6"`; department names are trimmed; a leading *Mr / Dr / Engr* is ignored when comparing names.
+- **If nothing can be imported you now get an explanation** (which sheets were checked and which columns are needed) instead of a success message with zero users. Sheets with no header are skipped and reported while the others still import.
+- Covered by `tools/test_import_layouts.py` (27 checks).
+
 ## v2.7 - Date and time format
 - **Exact activity times now read `DD:MM:YYYY` with a 12-hour clock and AM/PM**, for example `22:12:2026` above `2:35:08 PM`, instead of `2026-12-22` and `14:35:08`.
 - The same format is used in the *History* and *Recent activity* timelines of the user and asset panels and in the hover tooltips, so every timestamp in the app looks the same.

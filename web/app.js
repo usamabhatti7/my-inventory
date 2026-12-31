@@ -22,6 +22,7 @@ const P = {
   laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 20h20"/>', monitor: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 21h8M12 16v5"/>',
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
   mouse: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/>',
+  bag: '<path d="M6 8h12l1 12H5L6 8z"/><path d="M9 8V6a3 3 0 016 0v2"/><path d="M9 13h6"/>',
   headphones: '<path d="M4 15v-3a8 8 0 0116 0v3"/><rect x="3" y="14" width="4" height="7" rx="1.5"/><rect x="17" y="14" width="4" height="7" rx="1.5"/>',
   phone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>', drive: '<rect x="3" y="8" width="18" height="9" rx="2"/><path d="M7 13h.01M11 13h2"/>',
   printer: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>', square: '<rect x="4" y="6" width="16" height="12" rx="2"/>',
@@ -58,6 +59,26 @@ const fmtStamp = ts => `${fmtDate(ts)} ${fmtTime(ts)}`.trim();
 const whenHtml = ts => ACT_EXACT ? `<time class="exact" title="${esc(ago(ts))}"><b>${esc(fmtDate(ts))}</b><br>${esc(fmtTime(ts))}</time>` : `<time title="${esc(fmtStamp(ts))}">${ago(ts)}</time>`;
 const exactSwitch = () => `<label class="switch act-sw"><input type="checkbox" id="act-exact" ${ACT_EXACT ? "checked" : ""}><i></i> Exact date &amp; time</label>`;
 const feedHtml = list => list.map(r => { const [c, i] = ACT_STYLE(r.action); return `<div class="it">${dot(c, i)}<div><b>${esc(r.action)}</b><br><span class="mute">${esc(r.detail)}</span></div>${whenHtml(r.ts)}</div>`; }).join("") || '<div class="mute">Nothing yet</div>';
+/* ============ equipment by location (v2.9) ============ */
+let LOC_CAT = null;
+const locChips = (L, cat) => [["", L.total], ...L.categories.map(c => [c, L.rows.reduce((s, r) => s + (r.counts[c] || 0), 0)]).sort((a, b) => b[1] - a[1])].map(([c, n]) => `<button class="chip ${c === cat ? "on" : ""}" data-cat="${esc(c)}">${c ? esc(c) : "All"} <small>${n}</small></button>`).join("");
+function locBody(L, cat) {
+  const n = r => cat ? (r.counts[cat] || 0) : r.total, sum = k => L.rows.filter(r => r.kind === k).reduce((s, r) => s + n(r), 0);
+  const head = sum("head"), other = sum("location"), none = sum("none"), stock = sum("stock"), tot = head + other + none + stock, what = cat || "equipment";
+  if (!tot) return `<div class="mute" style="padding:8px 0">No ${esc(what)} to place yet.</div>`;
+  const pct = x => Math.round(100 * x / tot), tile = (name, v, color, loc) => `<div class="loc-tile" data-act="locgo" data-loc="${loc}" data-cat="${esc(cat)}" style="--c:${color}" title="Show these in Assets"><b>${v}</b><span>${name}</span><small>${pct(v)}% of ${tot}</small></div>`;
+  const tiles = [["Head office", head, "var(--brand)", "__head"], ["Other locations", other, "#8b5cf6", "__other"], ...(none ? [["No location set", none, "#f59e0b", "__none"]] : []), ["In stock (not issued)", stock, "#3b82f6", "__stock"]];
+  const stack = [[head, "var(--brand)"], [other, "#8b5cf6"], [none, "#f59e0b"], [stock, "#3b82f6"]].filter(x => x[0]).map(([v, c]) => `<i style="width:${100 * v / tot}%;background:${c}" title="${v}"></i>`).join("");
+  const locs = L.rows.filter(r => r.kind === "location" && n(r) > 0).sort((a, b) => n(b) - n(a) || a.name.localeCompare(b.name)), mx = Math.max(1, ...locs.map(n));
+  return `<div class="loc-tiles">${tiles.map(t => tile(...t)).join("")}</div><div class="loc-stack">${stack}</div>
+    ${locs.length ? `<div class="loc-list"><div class="loc-sub">Other locations</div>${locs.slice(0, 12).map(r => `<div class="bar-row" data-act="locgo" data-loc="${esc(r.key)}" data-cat="${esc(cat)}" title="Show these in Assets"><div class="nm" title="${esc(r.name)}">${esc(r.name)}</div><div class="bar"><i style="width:${100 * n(r) / mx}%"></i></div><div class="v">${n(r)}</div></div>`).join("")}${locs.length > 12 ? `<div class="mute" style="font-size:12px;margin-top:6px">…and ${locs.length - 12} more locations (use the Location filter in Assets)</div>` : ""}</div>` : ""}
+    <div class="mute" style="font-size:12px;margin-top:10px">An item is counted where the person it is issued to works. Retired and lost items are not counted.</div>`;
+}
+function locCard(L) {
+  if (!L || !L.total) return "";
+  if (LOC_CAT === null || (LOC_CAT && !L.categories.includes(LOC_CAT))) LOC_CAT = L.categories.includes("Laptop") ? "Laptop" : "";
+  return `<div class="card loc-card" style="margin-top:16px"><h3>${ic("building")} Equipment by location</h3><div class="chips" id="loc-chips">${locChips(L, LOC_CAT)}</div><div id="loc-body">${locBody(L, LOC_CAT)}</div></div>`;
+}
 /* Update check through the browser's own connection (uses Windows proxy, certificates and sign-in) when the app's cannot reach GitHub */
 async function browserUpdateCheck(r) {
   try {
@@ -154,7 +175,7 @@ const th = (view, key, label, attr = "") => {
 
 /* ============ state ============ */
 let B = { departments: [], categories: [], statuses: [], counts: {} };
-const AF = { q: "", category: "", status: "", unassigned: false };
+const AF = { q: "", category: "", status: "", unassigned: false, location: "" };
 const UF = { q: "", department: "", empty: false };
 const IF = { q: "", department: "", device: "", status: "" };
 let route = "dashboard", sel = new Set(), usel = new Set(), lastAssets = [];
@@ -305,7 +326,7 @@ function deptForm(d = {}) {
 function catForm(c = {}) {
   const isNew = !c.id;
   openForm(isNew ? "Add category" : "Edit category", "Types of equipment you track.", [{ k: "name", label: "Name", req: 1 }, { k: "prefix", label: "Tag prefix", ph: "e.g. LAP" },
-    { k: "icon", label: "Icon", type: "select", full: 1, options: ["box", "monitor", "laptop", "keyboard", "mouse", "headphones", "phone", "drive", "printer", "square", "apple"].map(x => ({ v: x, l: x })) }], c, async x => {
+    { k: "icon", label: "Icon", type: "select", full: 1, options: ["box", "monitor", "laptop", "keyboard", "mouse", "headphones", "phone", "drive", "bag", "printer", "square", "apple"].map(x => ({ v: x, l: x })) }], c, async x => {
     isNew ? await api("POST", "categories", x) : await api("PUT", "categories/" + c.id, x); toast("Category saved"); await refresh(true);
   });
 }
@@ -405,7 +426,7 @@ async function transferEquipment(fromId, ids) {
 async function openAsset(id) {
   drawerRef = ["asset", id];
   const [a, hist] = [await api("GET", "assets/" + id), await api("GET", `log?asset_id=${id}&limit=50`)];
-  const kv = [["Category", a.category], ["Model", a.model], ["Serial", a.serial], ["MAC", a.mac], ["CPU", a.cpu], ...(() => { const s = splitSpec(a.ram_storage); return s.ram || s.rom ? [["RAM", s.ram], ["ROM / Storage", s.rom]] : [["Storage + Memory", a.ram_storage]]; })(), ["Display", a.display], ["Ownership", a.ownership], ["Purchased", a.purchase_date], ["Warranty until", a.warranty_until], ["Issued on", a.assigned_date], ["Notes", a.notes]].filter(x => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
+  const kv = [["Category", a.category], ["Model", a.model], ["Serial", a.serial], ["MAC", a.mac], ["CPU", a.cpu], ...(() => { const s = splitSpec(a.ram_storage); return s.ram || s.rom ? [["RAM", s.ram], ["ROM / Storage", s.rom]] : [["Storage + Memory", a.ram_storage]]; })(), ["Display", a.display], ["Ownership", a.ownership], ["Location", a.employee_id ? (a.location || "") : "In stock (not issued)"], ["Purchased", a.purchase_date], ["Warranty until", a.warranty_until], ["Issued on", a.assigned_date], ["Notes", a.notes]].filter(x => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
   openDrawer(`<div class="dr-head"><span class="avatar" style="background:var(--grad);width:54px;height:54px">${ic(catIcon(a.category), 24)}</span><div><h2>${esc(a.tag)}</h2><p>${esc(a.model || a.category)}</p></div></div>
   ${badge(a.status)} ${a.employee_name ? `<a style="cursor:pointer;color:var(--brand);margin-left:8px" data-act="open-user" data-id="${a.employee_id}">→ ${esc(a.employee_name)}</a>` : ""}
   <div class="dr-acts"><button class="btn primary sm" data-act="assign" data-id="${id}">${ic("userplus")} ${a.employee_id ? "Transfer" : "Issue"}</button>${a.employee_id ? `<button class="btn sm" data-act="ret-asset" data-id="${id}">${ic("undo")} Return</button>` : ""}<button class="btn sm" data-act="edit-asset" data-id="${id}">${ic("edit")} Edit</button><button class="btn sm danger" data-act="del-asset" data-id="${id}">${ic("trash")} Delete</button></div>
@@ -443,13 +464,14 @@ VIEWS.dashboard = async () => {
   if (al.no_devices) items.push(["#3b82f6", "users", `${al.no_devices} active user(s) with no equipment`, "Click to review", "nodev"]);
   v.innerHTML = (d.assets === 0 ? `<div class="card hero">${logo(64)}<div><h2>Welcome to MyInventory</h2><p>Your inventory is empty. Import your existing Excel issuance sheet or start adding devices.</p></div><div class="acts"><button class="btn" data-act="import">${ic("upload")} Import Excel sheet</button><button class="btn" data-act="new-asset">${ic("plus")} Add first asset</button></div></div>`
     : `<div class="card hero"><div><h2>${hello} 👋</h2><p>${d.assigned} of ${d.assets} assets are issued to ${d.users} users across ${d.departments} departments.</p></div><div class="acts"><button class="btn" data-act="new-asset">${ic("plus")} Add asset</button><button class="btn" data-act="new-user">${ic("userplus")} Add user</button><button class="btn" data-act="export-issuance">${ic("download")} Export sheet</button></div></div>`) +
-    `<div class="grid g6">${stats.map((s, i) => `<div class="card stat" data-act="stat" data-i="${i}" style="--c:${s[2]}"><div class="ico">${ic(s[3])}</div><div class="num" data-count="${s[1]}">0</div><div class="lbl">${s[0]}</div></div>`).join("")}</div>
+    `<div class="grid g6">${stats.map((s, i) => `<div class="card stat" data-act="stat" data-i="${i}" style="--c:${s[2]}"><div class="ico">${ic(s[3])}</div><div class="num" data-count="${s[1]}">0</div><div class="lbl">${s[0]}</div></div>`).join("")}</div>${locCard(d.locations)}
     <div class="grid g2" style="margin-top:16px"><div class="card"><h3>${ic("box")} Assets by category</h3>${d.by_category.map(c => `<div class="bar-row"><div class="nm">${ic(c.icon, 15)} ${esc(c.name)}</div><div class="bar"><i data-w="${100 * c.n / maxC}"></i><i class="b2" data-w="${100 * (c.n - c.assigned) / maxC}"></i></div><div class="v">${c.n}</div></div>`).join("") || '<div class="mute">No data yet</div>'}</div>
     <div class="card"><h3>${ic("activity")} Status overview</h3><div class="donut-wrap"><div class="donut"><svg width="170" height="170" viewBox="0 0 170 170"><circle cx="85" cy="85" r="${R}" stroke="var(--card2)"/>${segs}</svg><div class="mid"><b data-count="${d.assets}">0</b><span>assets</span></div></div><div class="legend" style="flex:1;min-width:150px">${d.by_status.map(s => `<div><i style="background:${colors[s.name] || "#999"}"></i>${esc(s.name)}<b>${s.n}</b></div>`).join("")}</div></div></div></div>
     <div class="grid g2" style="margin-top:16px"><div class="card"><h3>${ic("building")} Assets by department</h3>${d.by_department.map(c => `<div class="bar-row"><div class="nm" title="${esc(c.name)}">${esc(c.name)}</div><div class="bar"><i data-w="${100 * c.n / maxD}"></i></div><div class="v">${c.n}</div></div>`).join("") || '<div class="mute">No data yet</div>'}</div>
     <div class="card"><h3>${ic("alert")} Needs attention</h3>${items.map((x, i) => `<div class="alert-item" data-act="alert" data-t="${esc(x[4])}">${dot(x[0], x[1])}<div><b>${esc(x[2])}</b><small>${esc(x[3])}</small></div></div>`).join("") || `<div class="good">${ic("shield")} All clear — nothing needs attention.</div>`}</div></div>
     <div class="card" style="margin-top:16px"><h3>${ic("activity")} Recent activity${exactSwitch()}</h3><div class="feed" id="d-feed">${feedHtml(d.recent)}</div></div>`;
   window._stats = stats;
+  if ($("#loc-chips")) $("#loc-chips").onclick = e => { const b = e.target.closest(".chip"); if (!b) return; LOC_CAT = b.dataset.cat; $("#loc-chips").innerHTML = locChips(d.locations, LOC_CAT); $("#loc-body").innerHTML = locBody(d.locations, LOC_CAT); };
   $("#act-exact").onchange = e => { setActExact(e.target.checked); $("#d-feed").innerHTML = feedHtml(d.recent); };
   $$("[data-count]", v).forEach(el => countUp(el, +el.dataset.count));
   requestAnimationFrame(() => setTimeout(() => { $$("[data-w]", v).forEach(el => el.style.width = el.dataset.w + "%"); $$("circle[data-len]", v).forEach(c => c.style.strokeDasharray = `${c.dataset.len} ${c.dataset.c}`); }, 120));
@@ -472,11 +494,11 @@ VIEWS.issuance = async (re) => {
     if (!rows.length) { $("#i-tbl").innerHTML = emptyState("No matching records", "Try different filters, or import your Excel sheet from Settings."); return; }
     let last = null, i = 0, out = "";
     for (const r of rows) {
-      if (gr && r.department !== last) { last = r.department; out += `<tr class="banner"><td colspan="15">${esc(last)}</td></tr>`; }
+      if (gr && r.department !== last) { last = r.department; out += `<tr class="banner"><td colspan="16">${esc(last)}</td></tr>`; }
       const yn = x => x === "Yes" ? '<span class="badge b-Yes">Yes</span>' : '<span class="mute">—</span>';
-      out += `<tr data-act="open-user" data-id="${r.employee_id}" style="--i:${i}"><td class="num">${++i}</td><td class="nw mute">${esc(r.emp_code)}</td><td><div class="who">${avatar(r.name)}<div><b>${esc(r.name)}</b><small>${esc(r.designation)}</small></div></div></td><td><span class="ci">${r.device ? ic(catIcon(r.device)) + esc(r.device) : '<span class="mute">—</span>'}</span>${r.ownership === "Personal" ? ' <small class="mute">(personal)</small>' : ""}</td><td class="nw">${r.tag ? `<span class="tag">${esc(r.tag)}</span>` : ""}</td><td class="wrap">${esc(r.model)}</td><td class="mono nw">${esc(r.mac)}</td><td class="wrap">${esc(r.cpu)}</td><td class="wrap">${esc(r.ram_storage)}</td><td>${esc(r.display)}</td><td class="wrap">${esc(r.kb_mouse)}</td><td>${yn(r.mousepad)}</td><td>${yn(r.headphones)}</td><td>${esc(r.usb_hdd)}</td><td>${badge(r.status)}</td></tr>`;
+      out += `<tr data-act="open-user" data-id="${r.employee_id}" style="--i:${i}"><td class="num">${++i}</td><td class="nw mute">${esc(r.emp_code)}</td><td><div class="who">${avatar(r.name)}<div><b>${esc(r.name)}</b><small>${esc(r.designation)}</small></div></div></td><td><span class="ci">${r.device ? ic(catIcon(r.device)) + esc(r.device) : '<span class="mute">—</span>'}</span>${r.ownership === "Personal" ? ' <small class="mute">(personal)</small>' : ""}</td><td class="nw">${r.tag ? `<span class="tag">${esc(r.tag)}</span>` : ""}</td><td class="wrap">${esc(r.model)}</td><td class="mono nw">${esc(r.mac)}</td><td class="wrap">${esc(r.cpu)}</td><td class="wrap">${esc(r.ram_storage)}</td><td>${esc(r.display)}</td><td class="wrap">${esc(r.kb_mouse)}</td><td>${yn(r.mousepad)}</td><td>${yn(r.laptop_bag)}</td><td>${yn(r.headphones)}</td><td>${esc(r.usb_hdd)}</td><td>${badge(r.status)}</td></tr>`;
     }
-    $("#i-tbl").innerHTML = `<table><thead><tr><th class="num">#</th>${th("iss", "emp_code", "Emp ID")}${th("iss", "name", "User")}${th("iss", "device", "Device")}${th("iss", "tag", "Tag")}${th("iss", "model", "Model")}${th("iss", "mac", "MAC")}${th("iss", "cpu", "CPU")}${th("iss", "ram_storage", "Storage + Memory")}${th("iss", "display", "Display")}${th("iss", "kb_mouse", "Keyboard / Mouse")}${th("iss", "mousepad", "Pad")}${th("iss", "headphones", "Headset")}${th("iss", "usb_hdd", "USB/HDD")}${th("iss", "status", "Status")}</tr></thead><tbody>${out}</tbody></table>`;
+    $("#i-tbl").innerHTML = `<table><thead><tr><th class="num">#</th>${th("iss", "emp_code", "Emp ID")}${th("iss", "name", "User")}${th("iss", "device", "Device")}${th("iss", "tag", "Tag")}${th("iss", "model", "Model")}${th("iss", "mac", "MAC")}${th("iss", "cpu", "CPU")}${th("iss", "ram_storage", "Storage + Memory")}${th("iss", "display", "Display")}${th("iss", "kb_mouse", "Keyboard / Mouse")}${th("iss", "mousepad", "Pad")}${th("iss", "laptop_bag", "Laptop bag")}${th("iss", "headphones", "Headset")}${th("iss", "usb_hdd", "USB/HDD")}${th("iss", "status", "Status")}</tr></thead><tbody>${out}</tbody></table>`;
   };
   RENDER.iss = renderI; $("#i-grp").onchange = e => { SORT.iss.group = e.target.checked; renderI(); };
   $("#i-q").oninput = debounce(e => { IF.q = e.target.value; draw(); }); $("#i-dep").onchange = e => { IF.department = e.target.value; draw(); };
@@ -487,25 +509,28 @@ const emptyState = (t, s) => `<div class="empty">${logo(76)}<h3>${t}</h3>${s}</d
 
 VIEWS.assets = async () => {
   const v = $("#view"); const cats = B.categories.filter(c => c.assets > 0);
+  const LS = await api("GET", "locations"), lsum = k => LS.rows.filter(r => r.kind === k).reduce((s, r) => s + r.total, 0), lrows = LS.rows.filter(r => r.kind === "location");
+  const locOpts = () => `<option value="">All locations</option><option value="__head" ${AF.location === "__head" ? "selected" : ""}>Head office (${lsum("head")})</option><option value="__other" ${AF.location === "__other" ? "selected" : ""}>Other locations (${lsum("location")})</option>${lrows.length ? `<optgroup label="Each location">${lrows.map(r => `<option value="${esc(r.key)}" ${AF.location === r.key ? "selected" : ""}>${esc(r.name)} (${r.total})</option>`).join("")}</optgroup>` : ""}<option value="__none" ${AF.location === "__none" ? "selected" : ""}>No location set (${lsum("none")})</option><option value="__stock" ${AF.location === "__stock" ? "selected" : ""}>In stock, not issued (${lsum("stock")})</option>${AF.location && !["__head", "__other", "__none", "__stock"].includes(AF.location) && !lrows.some(r => r.key === AF.location) ? `<option value="${esc(AF.location)}" selected>${esc(AF.location)}</option>` : ""}`;
   v.innerHTML = `<div class="toolbar"><div class="search">${ic("search")}<input id="a-q" placeholder="Search tag, model, serial, MAC, user…" value="${esc(AF.q)}"></div>
    <select id="a-st"><option value="">All status</option>${B.statuses.map(s => `<option ${AF.status === s ? "selected" : ""}>${s}</option>`).join("")}</select>
+   <select id="a-loc" title="Where the item is: the location of the person it is issued to">${locOpts()}</select>
    <label class="switch"><input type="checkbox" id="a-un" ${AF.unassigned ? "checked" : ""}><i></i> Unassigned only</label><span class="sp"></span><span class="mute" id="a-cnt"></span>
    <button class="btn" data-act="export-assets">${ic("download")} Export</button><button class="btn primary" data-act="new-asset">${ic("plus")} Add asset</button></div>
    <div class="chips" id="a-chips"><button class="chip ${AF.category ? "" : "on"}" data-cat="">All <small>${B.counts.assets}</small></button>${cats.map(c => `<button class="chip ${AF.category === c.name ? "on" : ""}" data-cat="${esc(c.name)}">${ic(c.icon, 15)} ${esc(c.name)} <small>${c.assets}</small></button>`).join("")}</div>
    <div id="a-bulk"></div><div class="card tbl-card"><div class="tbl-scroll" id="a-tbl"></div></div>`;
   const draw = async () => {
-    const qs = new URLSearchParams({ q: AF.q, category: AF.category, status: AF.status, unassigned: AF.unassigned ? "1" : "" }); [...qs.keys()].forEach(k => !qs.get(k) && qs.delete(k));
+    const qs = new URLSearchParams({ q: AF.q, category: AF.category, status: AF.status, location: AF.location, unassigned: AF.unassigned ? "1" : "" }); [...qs.keys()].forEach(k => !qs.get(k) && qs.delete(k));
     lastAssets = await api("GET", "assets?" + qs); sel.clear(); bulk(); renderA();
   };
   const renderA = () => {
     const rows = sortRows(lastAssets, "assets", G.assets); $("#a-cnt").textContent = rows.length + " assets";
     if (!rows.length) { $("#a-tbl").innerHTML = emptyState("No assets found", "Adjust the filters or add a new asset."); return; }
-    $("#a-tbl").innerHTML = `<table><thead><tr><th style="width:34px"><input type="checkbox" id="a-all" title="Select all" ${rows.length && rows.every(r => sel.has(r.id)) ? "checked" : ""}></th><th class="num">#</th>${th("assets", "tag", "Tag")}${th("assets", "category", "Category")}${th("assets", "model", "Model")}${th("assets", "specs", "Specs")}${th("assets", "mac", "MAC")}${th("assets", "status", "Status")}${th("assets", "employee_name", "Assigned to")}${th("assets", "warranty_until", "Warranty")}<th></th></tr></thead><tbody>${rows.map((a, i) => `<tr data-act="open-asset" data-id="${a.id}" style="--i:${i}"><td data-stop><input type="checkbox" class="a-ck" data-id="${a.id}" ${sel.has(a.id) ? "checked" : ""}></td><td class="num">${i + 1}</td><td><span class="tag">${esc(a.tag)}</span></td><td><span class="ci">${ic(a.icon)}${esc(a.category)}</span></td><td class="wrap">${esc(a.model)}</td><td class="wrap mute">${esc([a.cpu.replace(/Intel\s*\(R\)\s*Core\s*™?\s*/i, ""), a.ram_storage].filter(Boolean).join(" · "))}</td><td class="mono nw">${esc(a.mac)}</td><td>${badge(a.status)}</td><td class="nw">${a.employee_name ? `<div class="who">${avatar(a.employee_name)}<div><b>${esc(a.employee_name)}</b><small>${esc(a.department || "")}</small></div></div>` : '<span class="mute">—</span>'}</td><td class="nw mute">${dateFmt(a.warranty_until)}</td><td class="nw" data-stop><button class="ibtn" title="Edit" data-act="edit-asset" data-id="${a.id}">${ic("edit")}</button><button class="ibtn del" title="Delete" data-act="del-asset" data-id="${a.id}">${ic("trash")}</button></td></tr>`).join("")}</tbody></table>`;
+    $("#a-tbl").innerHTML = `<table><thead><tr><th style="width:34px"><input type="checkbox" id="a-all" title="Select all" ${rows.length && rows.every(r => sel.has(r.id)) ? "checked" : ""}></th><th class="num">#</th>${th("assets", "tag", "Tag")}${th("assets", "category", "Category")}${th("assets", "model", "Model")}${th("assets", "specs", "Specs")}${th("assets", "mac", "MAC")}${th("assets", "status", "Status")}${th("assets", "employee_name", "Assigned to")}${th("assets", "location", "Location")}${th("assets", "warranty_until", "Warranty")}<th></th></tr></thead><tbody>${rows.map((a, i) => `<tr data-act="open-asset" data-id="${a.id}" style="--i:${i}"><td data-stop><input type="checkbox" class="a-ck" data-id="${a.id}" ${sel.has(a.id) ? "checked" : ""}></td><td class="num">${i + 1}</td><td><span class="tag">${esc(a.tag)}</span></td><td><span class="ci">${ic(a.icon)}${esc(a.category)}</span></td><td class="wrap">${esc(a.model)}</td><td class="wrap mute">${esc([a.cpu.replace(/Intel\s*\(R\)\s*Core\s*™?\s*/i, ""), a.ram_storage].filter(Boolean).join(" · "))}</td><td class="mono nw">${esc(a.mac)}</td><td>${badge(a.status)}</td><td class="nw">${a.employee_name ? `<div class="who">${avatar(a.employee_name)}<div><b>${esc(a.employee_name)}</b><small>${esc(a.department || "")}</small></div></div>` : '<span class="mute">—</span>'}</td><td class="nw">${a.employee_id ? (a.location ? esc(a.location) : '<span class="mute">—</span>') : '<span class="mute">In stock</span>'}</td><td class="nw mute">${dateFmt(a.warranty_until)}</td><td class="nw" data-stop><button class="ibtn" title="Edit" data-act="edit-asset" data-id="${a.id}">${ic("edit")}</button><button class="ibtn del" title="Delete" data-act="del-asset" data-id="${a.id}">${ic("trash")}</button></td></tr>`).join("")}</tbody></table>`;
     $("#a-all").onchange = e => { $$(".a-ck").forEach(c => { c.checked = e.target.checked; e.target.checked ? sel.add(+c.dataset.id) : sel.delete(+c.dataset.id); }); bulk(); };
     $$(".a-ck").forEach(c => c.onchange = () => { c.checked ? sel.add(+c.dataset.id) : sel.delete(+c.dataset.id); bulk(); });
   };
   window._drawAssets = draw; RENDER.assets = renderA;
-  $("#a-q").oninput = debounce(e => { AF.q = e.target.value; draw(); }); $("#a-st").onchange = e => { AF.status = e.target.value; draw(); };
+  $("#a-q").oninput = debounce(e => { AF.q = e.target.value; draw(); }); $("#a-st").onchange = e => { AF.status = e.target.value; draw(); }; $("#a-loc").onchange = e => { AF.location = e.target.value; draw(); };
   $("#a-un").onchange = e => { AF.unassigned = e.target.checked; draw(); };
   $("#a-chips").onclick = e => { const b = e.target.closest(".chip"); if (!b) return; AF.category = b.dataset.cat; $$(".chip").forEach(x => x.classList.toggle("on", x === b)); draw(); };
   await draw();
@@ -672,6 +697,7 @@ VIEWS.appearance = async () => {
 
 /* ============ actions ============ */
 const A = {
+  locgo: el => { AF.q = ""; AF.status = ""; AF.unassigned = false; AF.category = el.dataset.cat || ""; AF.location = el.dataset.loc || ""; go("assets"); },
   undo: () => stepHist("undo"), redo: () => stepHist("redo"),
   github: async (el, e) => { e.preventDefault(); try { await api("POST", "open-github"); } catch { window.open(GITHUB, "_blank", "noopener"); } },
   closemodal: closeModal, closedrawer: closeDrawer, closepalette: () => $("#palette-wrap").classList.remove("open"),
@@ -688,8 +714,8 @@ const A = {
   "issue-to": async el => { const u = window._user; const free = await api("GET", "assets?status=In%20Stock&unassigned=1"); if (!free.length) return toast("No assets in stock — add one first", "err");
     openForm(`Issue to ${u.name}`, `${free.length} item(s) available in stock.`, [{ k: "aid", label: "Asset", type: "select", search: 1, full: 1, req: 1, options: free.map(a => ({ v: a.id, l: `${a.tag} · ${a.category} · ${a.model || "—"}` })) }], {}, async d => { await api("POST", `assets/${d.aid}/assign`, { employee_id: u.id }); toast("Asset issued"); await refresh(true); openUser(u.id); }, "Issue"); },
   "print-user": () => printUser(window._user), "dept-users": el => { UF.department = el.dataset.name; UF.q = ""; UF.empty = false; go("users"); },
-  stat: el => { const s = window._stats[+el.dataset.i]; AF.q = ""; AF.category = ""; AF.status = ""; AF.unassigned = false; s[5](); go(s[4]); },
-  alert: async el => { const [t, id] = el.dataset.t.split(":"); if (t === "search") { AF.q = id + (el.dataset.t.split(":").slice(2).map(x => ":" + x).join("")); AF.status = ""; AF.category = ""; go("assets"); } else if (t === "user") openUser(+id); else if (t === "asset") openAsset(+id); else { UF.empty = true; UF.department = ""; UF.q = ""; go("users"); } },
+  stat: el => { const s = window._stats[+el.dataset.i]; AF.q = ""; AF.category = ""; AF.status = ""; AF.unassigned = false; AF.location = ""; s[5](); go(s[4]); },
+  alert: async el => { const [t, id] = el.dataset.t.split(":"); if (t === "search") { AF.q = id + (el.dataset.t.split(":").slice(2).map(x => ":" + x).join("")); AF.status = ""; AF.category = ""; AF.location = ""; go("assets"); } else if (t === "user") openUser(+id); else if (t === "asset") openAsset(+id); else { UF.empty = true; UF.department = ""; UF.q = ""; go("users"); } },
   "find-dups": () => reviewDups(),
   "fix-periph": async () => {
     const p = await api("GET", "repair/peripherals");
@@ -749,8 +775,11 @@ document.addEventListener("click", async e => {
 $("#file-import").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   openModal(`<h2>Importing…</h2><p class="sub">Reading ${esc(f.name)}</p><div class="spinner"></div>`, true);
-  try { const r = await api("POST", "import", null, await f.arrayBuffer()); closeModal(); toast(`Imported ${r.users} users and ${r.assets} assets` + (r.existing ? `. ${r.existing} user${r.existing === 1 ? "" : "s"} already existed and ${r.existing === 1 ? "was" : "were"} reused, not duplicated` : "") + (r.duplicates ? ` (${r.duplicates} duplicate MACs left blank)` : "")); await refresh(); }
-  catch (er) { closeModal(); toast("Import failed: " + er.message, "err"); }
+  try { const r = await api("POST", "import", null, await f.arrayBuffer()); closeModal(); if (r.skipped_sheets && r.skipped_sheets.length) setTimeout(() => toast(`Skipped ${r.skipped_sheets.length} sheet${r.skipped_sheets.length === 1 ? "" : "s"} with no header row: ${r.skipped_sheets.join(", ")}`, "err"), 600); if (r.inferred) setTimeout(() => toast(`${r.inferred} row${r.inferred === 1 ? "" : "s"} had a place name under "Device provided": used as the location, device taken as the sheet's usual one`), 1200); toast(`Imported ${r.users} users and ${r.assets} assets` + (r.existing ? `. ${r.existing} user${r.existing === 1 ? "" : "s"} already existed and ${r.existing === 1 ? "was" : "were"} reused, not duplicated` : "") + (r.merged ? `. ${r.merged} extra row${r.merged === 1 ? "" : "s"} matched a person already listed (same name and role), so no duplicate user was created` : "") + (r.duplicates ? ` (${r.duplicates} duplicate MACs left blank)` : "")); await refresh(); }
+  catch (er) {
+    closeModal(); const sh = er.data && er.data.sheets && er.data.sheets.length ? `<br><br>Sheets checked: ${er.data.sheets.map(esc).join(", ")}.` : "";
+    await confirmBox({ title: "Couldn't import that file", ok: "OK", msg: esc(er.message) + sh + "<br><br>The header row can be in any order. It needs at least <b>Name</b> and <b>Device provided</b>; Employee Code, Designation, Location, Department, Model, CPU, Storage + Memory, Display, Mouse Keyboard, Mousepad, Headphones, Laptop Bag, USB/HDD and Status are used when present." });
+  }
 };
 $("#file-restore").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;

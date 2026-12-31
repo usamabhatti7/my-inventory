@@ -75,6 +75,8 @@ Most IT teams track equipment in an Excel sheet that slowly goes stale. MyInvent
 | 🏢 **Departments** | Add, edit and delete departments. Deleting one that still has people asks where to move them. |
 | 🔁 **Issue / Transfer / Return** | One click to hand equipment to someone, move it between people, or return it to stock — every step is recorded. |
 | ↩️ **Undo / Redo** | Every change to assets, users, departments and categories can be undone and redone — a returned laptop, a deleted user, a bulk transfer, even *Reset all data*. Use the toolbar buttons, the **Undo** button on the confirmation toast, or <kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Ctrl</kbd> + <kbd>Y</kbd>. The last 50 steps are kept while the app is open. |
+| 📍 **Equipment by location** | See how many laptops (or any equipment) are at Head office, at other locations, unassigned or in stock, on the Dashboard; filter the Assets list by location too. |
+| 🎒 **Laptop bags** | Laptop Bag is a built-in asset type (tags `BAG-0001`…), imported from a *Laptop Bag* column and shown in the Issuance Sheet and its Excel export. |
 | 🕘 **Activity log** | A full audit trail of who got what and when, shown as "4 h ago" or, with one switch, the exact date and time (DD:MM:YYYY, with AM/PM). Undo and redo are logged too, and nothing in the log is ever erased by an undo. |
 | 🎨 **Appearance** | Light / dark / follow Windows, 8 colour presets, custom colours for accents, sidebar and surfaces, corner roundness, animations on/off. Saved with your data. |
 | ⚙️ **Settings** | Manage equipment categories, import / export Excel, backup & restore the database. |
@@ -103,13 +105,15 @@ MyInventory appears in **Control Panel → Programs and Features** (and **Settin
 <details>
 <summary><b>Excel import format</b></summary>
 
-MyInventory reads the *Device Issuance Master Sheet* layout:
+MyInventory reads each sheet by its **column titles**, so the order of the columns does not matter and title rows above the header are ignored:
 
-- A header row starting with **Department** and containing **Device provided**.
-- Department names as banner rows above their employees.
-- Columns: Emp ID · Name · Designation · Device provided · MAC Address · Model · CPU · Storage + Memory · Display · Mouse / Keyboard · Mousepad · Headphones · Mobile · USB/HDD · Status.
+- A header row that contains at least **Name** and **Device provided**.
+- Optional columns, used when present: **Employee Code** (or Emp ID), **Designation**, **Location**, **Department**, **Model**, **CPU**, **Storage + Memory**, **Display**, **Mouse Keyboard**, **Mousepad**, **Headphones**, **Mobile**, **Laptop Bag**, **USB/HDD**, **Status**, **MAC Address**.
+- A serial-number column (*Sr*) is ignored, except that values with three or more digits (such as `3007`) are taken as Employee IDs.
+- If a sheet has no Location column and a *Device provided* cell holds a place name (such as `Faisalabad`), it is used as the person's location and the device is taken as the sheet's usual one (for example, Laptop).
+- The original layout (header starting with **Department**, department names as banner rows) still works.
 
-Keyboards, mice, mousepads, headphones, phones and USB drives become separate assets owned by the same person. A *Mouse Keyboard* cell may list both devices however you wrote them (`Dell Keyboard / Logitech Mouse`, two lines in one cell, `Keyboard and Mouse`, or just `Dell Keyboard Logitech Mouse`) and each becomes its own asset. If data was imported with an older version, *Settings → Backup & data → Fix combined keyboard + mouse items* repairs it in one click. Duplicate MAC addresses are left blank and reported. Importing adds to existing data, so use it on an empty database.
+Keyboards, mice, mousepads, headphones, phones, laptop bags and USB drives become separate assets owned by the same person. A *Mouse Keyboard* cell may list both devices however you wrote them (`Dell Keyboard / Logitech Mouse`, two lines in one cell, `Keyboard and Mouse`, or just `Dell Keyboard Logitech Mouse`) and each becomes its own asset. If data was imported with an older version, *Settings → Backup & data → Fix combined keyboard + mouse items* repairs it in one click. Duplicate MAC addresses are left blank and reported. Importing adds to existing data, so use it on an empty database.
 </details>
 
 <details>
@@ -149,8 +153,8 @@ This produces `dist\MyInventory_Setup_vX.Y.exe` (installer) and `dist\MyInventor
 **Publish a release on GitHub** — push a version tag and the included workflow builds the installer and attaches it to a new Release (this is what powers the download button above):
 
 ```bash
-git tag -a v2.7 -m "MyInventory v2.7"
-git push origin v2.7
+git tag -a v2.9 -m "MyInventory v2.9"
+git push origin v2.9
 ```
 
 <details>
@@ -161,7 +165,7 @@ main.py          launcher: starts the local server and opens the app window
 server.py        SQLite database, JSON API, Excel import/export, backup
 web/             the user interface (index.html, app.css, app.js — no frameworks)
 assets/          logo (svg / png / ico)
-tools/           demo data generator, security check, and tests for undo/redo, keyboard/mouse import, update checks and duplicate users
+tools/           demo data generator, security check, and tests for undo/redo, keyboard/mouse import, update checks, duplicate users, Excel layouts and locations
 docs/            screenshots and the v2.0 security audit report
 installer.iss    Inno Setup script (Control Panel entry, Start Menu, shortcuts)
 build_exe.bat    one-click build for Windows

@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 APP_NAME = "MyInventory"
-VERSION = "2.7"
+VERSION = "2.9"
 GITHUB_URL = "https://github.com/usamabhatti7"
 MAX_JSON = 2 * 1024 * 1024          # largest accepted JSON request body
 MAX_UPLOAD = 64 * 1024 * 1024       # largest accepted Excel import / backup restore
@@ -29,7 +29,7 @@ DB_PATH = os.environ.get("MYINVENTORY_DB") or os.path.join(data_dir(), "myinvent
 DEFAULT_CATS = [("Desktop", "DSK", "monitor"), ("Laptop", "LAP", "laptop"), ("Mac", "MAC", "apple"),
                 ("Monitor", "MON", "monitor"), ("Keyboard", "KBD", "keyboard"), ("Mouse", "MOU", "mouse"),
                 ("Mousepad", "PAD", "square"), ("Headphones", "HPH", "headphones"), ("Mobile", "MOB", "phone"),
-                ("USB/HDD", "STR", "drive"), ("Printer", "PRN", "printer"), ("Other", "OTH", "box")]
+                ("USB/HDD", "STR", "drive"), ("Laptop Bag", "BAG", "bag"), ("Printer", "PRN", "printer"), ("Other", "OTH", "box")]
 COMPUTING = ("Desktop", "Laptop", "Mac")
 STATUSES = ["Assigned", "In Stock", "Repair", "Inactive", "Retired", "Lost"]
 
@@ -79,6 +79,8 @@ def init_db():
     c = conn(); c.executescript(SCHEMA)
     if not c.execute("SELECT 1 FROM categories").fetchone():
         c.executemany("INSERT INTO categories(name,prefix,icon) VALUES (?,?,?)", DEFAULT_CATS)
+    if not c.execute("SELECT 1 FROM settings WHERE key='seeded_laptop_bag'").fetchone():          # v2.8: add the Laptop Bag category to existing databases once
+        c.execute("INSERT OR IGNORE INTO categories(name,prefix,icon) VALUES ('Laptop Bag','BAG','bag')"); c.execute("INSERT INTO settings(key,value) VALUES ('seeded_laptop_bag','1')")
     c.commit(); c.close()
 
 def rows(c, sql, a=()): return [dict(r) for r in c.execute(sql, a)]
@@ -88,7 +90,7 @@ def log(c, action, detail, asset_id=None, employee_id=None):
     c.execute("INSERT INTO log(ts,action,detail,asset_id,employee_id) VALUES (?,?,?,?,?)", (now(), action, detail, asset_id, employee_id))
 
 ASSET_SQL = """SELECT a.id,a.tag,a.category_id,c.name AS category,c.icon AS icon,a.model,a.serial,a.mac,a.cpu,a.ram_storage,a.display,
- a.purchase_date,a.warranty_until,a.status,a.ownership,a.notes,a.employee_id,e.name AS employee_name,e.emp_code,d.name AS department,a.assigned_date
+ a.purchase_date,a.warranty_until,a.status,a.ownership,a.notes,a.employee_id,e.name AS employee_name,e.emp_code,e.location AS location,d.name AS department,a.assigned_date
  FROM assets a JOIN categories c ON c.id=a.category_id LEFT JOIN employees e ON e.id=a.employee_id LEFT JOIN departments d ON d.id=e.department_id"""
 EMP_SQL = """SELECT e.*, d.name AS department,
  (SELECT COUNT(*) FROM assets a WHERE a.employee_id=e.id) AS asset_count
@@ -104,6 +106,32 @@ def next_tag(c, cat_id):
     return f"{pre}-{mx+1:04d}"
 
 # ---------------------------------------------------------------- handlers
+# ---------------------------------------------------------------- locations (v2.9)
+def loc_key(s): return " ".join((s or "").casefold().split())
+def is_head_office(s): return bool(re.fullmatch(r"head\s*office|head\s*quarters?|h\.?\s*o\.?|hq", loc_key(s)))
+
+def _loc_bucket(employee_id, location):
+    """('stock'|'none'|'head'|'location', key, shown spelling) for where an asset physically is: with its holder."""
+    if employee_id is None: return "stock", "__stock", ""
+    raw = " ".join((location or "").split())
+    if not raw: return "none", "__none", ""
+    return ("head" if is_head_office(raw) else "location"), loc_key(raw), raw
+
+def location_summary(c):
+    """Assets per location (the holder's location) and category. Retired and lost items are not counted."""
+    from collections import Counter
+    data = rows(c, "SELECT k.name cat, a.employee_id, e.location FROM assets a JOIN categories k ON k.id=a.category_id LEFT JOIN employees e ON e.id=a.employee_id WHERE a.status NOT IN ('Retired','Lost')")
+    groups = {}
+    for r in data:
+        kind, key, raw = _loc_bucket(r["employee_id"], r["location"])
+        g = groups.setdefault(key, {"key": key, "kind": kind, "spell": Counter(), "total": 0, "counts": {}})
+        if raw: g["spell"][raw] += 1
+        g["total"] += 1; g["counts"][r["cat"]] = g["counts"].get(r["cat"], 0) + 1
+    out = [{"key": g["key"], "kind": g["kind"], "total": g["total"], "counts": g["counts"],
+            "name": {"stock": "In stock (not issued)", "none": "No location set"}.get(g["kind"]) or g["spell"].most_common(1)[0][0]} for g in groups.values()]
+    out.sort(key=lambda r: ({"head": 0, "location": 1, "none": 2, "stock": 3}[r["kind"]], -r["total"], r["name"].lower()))
+    return {"rows": out, "categories": sorted({r["cat"] for r in data}), "total": len(data)}
+
 def list_assets(c, q):
     sql, a = ASSET_SQL + " WHERE 1=1", []
     g = lambda k: (q.get(k) or [""])[0]
@@ -115,7 +143,15 @@ def list_assets(c, q):
     for w in g("q").split():
         cols = ["a.tag", "a.model", "a.serial", "a.mac", "a.cpu", "a.notes", "e.name", "c.name", "d.name", "a.ram_storage"]
         sql += " AND (" + " OR ".join(f"{x} LIKE ?" for x in cols) + ")"; a += [f"%{w}%"] * len(cols)
-    return rows(c, sql + " ORDER BY a.tag", a)
+    out = rows(c, sql + " ORDER BY a.tag", a)
+    loc = g("location")
+    if loc:                                             # where it is = where its holder is; keys: __head, __other, __stock, __none or a location name
+        if not g("status"): out = [r for r in out if r["status"] not in ("Retired", "Lost")]       # same basis as the Dashboard's location counts
+        def here(r):
+            kind, key, _ = _loc_bucket(r["employee_id"], r["location"])
+            return {"__head": kind == "head", "__other": kind == "location", "__stock": kind == "stock", "__none": kind == "none"}.get(loc, key == loc_key(loc))
+        out = [r for r in out if here(r)]
+    return out
 
 def save_asset(c, data, aid=None):
     d = {k: clean(data.get(k)) for k in ("model", "serial", "mac", "cpu", "ram_storage", "display", "purchase_date",
@@ -179,7 +215,9 @@ _MUHAMMAD = {"m", "md", "mohd", "mohammad", "mohammed", "muhammad", "muhammed", 
 def norm_name(s):
     """'M. Dawood  Anwar' and 'muhammad dawood anwar' are the same name."""
     s = unicodedata.normalize("NFKC", s or "").casefold()
-    return " ".join("muhammad" if t in _MUHAMMAD else t for t in re.sub(r"[.,'\u2019`_-]+", " ", s).split())
+    toks = re.sub(r"[.,'\u2019`_-]+", " ", s).split()
+    if len(toks) > 1 and toks[0] in {"mr", "mrs", "ms", "miss", "dr", "engr", "eng", "sir"}: toks = toks[1:]
+    return " ".join("muhammad" if t in _MUHAMMAD else t for t in toks)
 
 def norm_code(s):
     """'04294', ' 4294 ' and '4294' are the same Employee ID."""
@@ -414,6 +452,7 @@ def dashboard(c):
         "inactive_holders": rows(c, "SELECT e.id,e.name,COUNT(a.id) n FROM employees e JOIN assets a ON a.employee_id=e.id WHERE e.status='Inactive' GROUP BY e.id"),
         "no_devices": s("SELECT COUNT(*) FROM employees e WHERE e.status='Active' AND NOT EXISTS (SELECT 1 FROM assets a WHERE a.employee_id=e.id)")}
     out["recent"] = rows(c, "SELECT * FROM log ORDER BY id DESC LIMIT 8")
+    out["locations"] = location_summary(c)
     return out
 
 def issuance(c, q):
@@ -438,7 +477,7 @@ def issuance(c, q):
                 "model": m["model"] if m else "", "mac": m["mac"] if m else "", "cpu": m["cpu"] if m else "",
                 "ram_storage": m["ram_storage"] if m else "", "display": m["display"] if m else "",
                 "kb_mouse": txt(("Keyboard", "Mouse")) if first else "", "mousepad": yn("Mousepad") if first else "",
-                "headphones": yn("Headphones") if first else "", "mobile": yn("Mobile") if first else "",
+                "headphones": yn("Headphones") if first else "", "mobile": yn("Mobile") if first else "", "laptop_bag": yn("Laptop Bag") if first else "",
                 "usb_hdd": txt(("USB/HDD",)) if first else "", "status": (m["status"] if m else ("No device" if not items else e["status"])),
                 "ownership": m["ownership"] if m else ""})
     ql = g("q").lower().split()
@@ -527,80 +566,137 @@ def _check_xlsx(raw):
     if len(infos) > 2000 or sum(i.file_size for i in infos) > 200_000_000:
         raise ApiError("That Excel file is unusually large and was rejected")
 
+_HDR_ALIASES = {
+    "code": {"employee code", "emp code", "emp id", "employee id", "emp no", "employee no", "emp number", "employee number", "staff id", "staff code", "code"},
+    "serial": {"sr", "sr no", "s no", "sno", "serial", "serial no", "serial number"},
+    "name": {"name", "employee name", "full name", "user", "user name", "employee"},
+    "desig": {"designation", "job title", "title", "position"},
+    "loc": {"location", "site", "branch", "city"},
+    "dept": {"department", "dept", "dept name", "department name"},
+    "device": {"device provided", "devices provided", "device", "device type", "type of device", "asset type"},
+    "mac": {"mac address", "mac"}, "model": {"model", "device model"}, "cpu": {"cpu", "processor"},
+    "ram": {"storage memory", "storage and memory", "memory storage", "ram storage", "storage ram", "ram rom", "rom ram", "ram", "memory"},
+    "display": {"display", "screen", "monitor"},
+    "kbm": {"mouse keyboard", "keyboard mouse", "mouse and keyboard", "keyboard and mouse", "keyboard", "mouse", "kbm"},
+    "pad": {"mousepad", "mouse pad"}, "hp": {"headphones", "headphone", "headset"}, "mob": {"mobile", "mobile phone", "phone"},
+    "bag": {"laptop bag", "laptop bags", "bag", "carry bag", "laptop case"},
+    "usb": {"usb hdd", "usb", "hdd", "usb drive", "external storage"}, "status": {"status"},
+}
+_HDR = {a: f for f, al in _HDR_ALIASES.items() for a in al}
+_hk = lambda s: re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+_DEVICE_WORD = re.compile(r"\b(laptops?|notebooks?|desktops?|pcs?|computers?|workstations?|macs?|macbooks?|imacs?|ipads?|tablets?|printers?|servers?|monitors?|aio|all in one|thin clients?)\b", re.I)
+_YES = {"yes", "y", "true", "1", "\u2713", "\u2714"}
+_NO = {"", "no", "none", "n/a", "na", "nil", "-", "\u2014"}
+CAT_PREFIX = {"Laptop Bag": "BAG"}
+
+def _sheet_header(data):
+    """The first of the top rows that names a Name column and a Device column. Returns (row index, column map, old-layout flag) or None."""
+    for i, row in enumerate(data[:25]):
+        cells = [clean(v) for v in row]
+        legacy = bool(cells) and _hk(cells[0]) == "department" and any("device" in _hk(x) for x in cells)      # the original layout: first column = Emp ID under department banner rows
+        m = {}
+        for j, x in enumerate(cells):
+            f = _HDR.get(_hk(x))
+            if f and f not in m: m[f] = j
+        if legacy: m.pop("dept", None); m["code"] = 0; m.setdefault("name", 1); m.setdefault("desig", 2)
+        if "device" in m and "name" in m: return i, m, legacy
+    return None
+
 def import_xlsx(c, raw):
     import openpyxl
+    from collections import Counter
     _check_xlsx(raw)
     wb = openpyxl.load_workbook(io.BytesIO(raw), data_only=True)
     cats = {r["name"]: r["id"] for r in rows(c, "SELECT id,name FROM categories")}
     def cat_id(n):
-        if n not in cats: cats[n] = c.execute("INSERT INTO categories(name,prefix,icon) VALUES (?,?,?)", (n, re.sub(r"[^A-Z0-9]", "", n.upper())[:3] or "OTH", "box")).lastrowid
+        if n not in cats: cats[n] = c.execute("INSERT INTO categories(name,prefix,icon) VALUES (?,?,?)", (n, CAT_PREFIX.get(n) or re.sub(r"[^A-Z0-9]", "", n.upper())[:3] or "OTH", "bag" if n == "Laptop Bag" else "box")).lastrowid
         return cats[n]
-    names = {"device provided": "device", "mac address": "mac", "model": "model", "cpu": "cpu", "storage + memory": "ram",
-             "display": "display", "mouse keyboard": "kbm", "mousepad": "pad", "headphones": "hp", "mobile": "mob", "usb/hdd": "usb", "status": "status"}
-    stats = {"users": 0, "assets": 0, "skipped": 0, "duplicates": 0, "existing": 0}
+    stats = {"users": 0, "assets": 0, "skipped": 0, "duplicates": 0, "existing": 0, "inferred": 0, "merged": 0, "sheets": [], "skipped_sheets": []}
     depts = {r["name"].lower(): r["id"] for r in rows(c, "SELECT id,name FROM departments")}
-    people = rows(c, "SELECT id,emp_code,name FROM employees"); pre_existing = {p["id"] for p in people}; reused = set()
-    by_code, by_name, code_of = {}, {}, {}
-    def register(eid, code, name):
-        code_of[eid] = norm_code(code)
+    people = rows(c, "SELECT id,emp_code,name,designation FROM employees"); pre_existing = {p["id"] for p in people}; reused = set()
+    by_code, by_name, code_of, desig_of = {}, {}, {}, {}
+    def register(eid, code, name, desig):
+        code_of[eid] = norm_code(code); desig_of[eid] = _hk(desig)
         if code_of[eid]: by_code.setdefault(code_of[eid], eid)
         by_name.setdefault(norm_name(name), []).append(eid)
-    for p in people: register(p["id"], p["emp_code"], p["name"])
+    for p in people: register(p["id"], p["emp_code"], p["name"], p["designation"])
     macs = {r[0] for r in c.execute("SELECT lower(mac) FROM assets WHERE mac<>''")}
     def add_asset(cat, emp, model="", status="Assigned", own="Company", **kw):
         cid = cat_id(cat)
         c.execute("""INSERT INTO assets(tag,category_id,model,mac,cpu,ram_storage,display,status,ownership,employee_id,assigned_date,created)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", (next_tag(c, cid), cid, model, kw.get("mac", ""), kw.get("cpu", ""), kw.get("ram", ""), kw.get("display", ""),
            status, own, emp, today(), now())); stats["assets"] += 1
+    def dept_id(name):
+        if not name: return None
+        if name.lower() not in depts: depts[name.lower()] = c.execute("INSERT INTO departments(name) VALUES (?)", (name,)).lastrowid
+        return depts[name.lower()]
     for ws in wb.worksheets:
-        cmap, dept = None, ""
-        loc = re.sub(r"(?i)\s*devices$", "", ws.title).strip()
-        for nrow, row in enumerate(ws.iter_rows(values_only=True), 1):
-            if nrow > MAX_XLSX_ROWS: raise ApiError("Worksheet has too many rows")
+        data = list(ws.iter_rows(values_only=True))
+        if len(data) > MAX_XLSX_ROWS: raise ApiError("Worksheet has too many rows")
+        hdr = _sheet_header(data)
+        if not hdr: stats["skipped_sheets"].append(ws.title.strip()); continue
+        hi, cmap, legacy = hdr; stats["sheets"].append(ws.title.strip())
+        loc_default = re.sub(r"(?i)\s*devices$", "", ws.title).strip() if legacy else ""
+        body = data[hi + 1:]
+        seen = Counter(clean(r[cmap["device"]]) for r in body if cmap["device"] < len(r) and clean(r[cmap["device"]]))
+        kinds = Counter(_norm_type(v)[0] for v, n in seen.items() for _ in range(n) if _DEVICE_WORD.search(v))
+        default_dev = kinds.most_common(1)[0][0] if kinds else None            # what this sheet is mostly about (Laptop, Desktop...)
+        dept = ""
+        for row in body:
             cells = [clean(v) for v in row]
-            if cmap is None:
-                if cells and cells[0].lower() == "department" and any("device" in x.lower() for x in cells):
-                    cmap = {names[x.lower()]: i for i, x in enumerate(cells) if x.lower() in names}
-                continue
             if not any(cells): continue
-            if cells[0] and not any(cells[1:]):
-                dept = cells[0]
-                if dept.lower() not in depts: depts[dept.lower()] = c.execute("INSERT INTO departments(name) VALUES (?)", (dept,)).lastrowid
-                continue
-            g = lambda k: (lambda v: "" if v in ("-", "—") else v)(cells[cmap[k]] if k in cmap and cmap[k] < len(cells) else "")
-            dev, name = g("device"), cells[1] if len(cells) > 1 else ""
-            if not dev or not name or dev.lower().startswith(("total", "head office")): stats["skipped"] += 1; continue
+            if "dept" not in cmap and cells[0] and not any(cells[1:]):         # department banner row (original layout)
+                dept = cells[0]; dept_id(dept); continue
+            g = lambda k: (lambda v: "" if v in ("-", "\u2014") else v)(cells[cmap[k]] if k in cmap and cmap[k] < len(cells) else "")
+            name, dev = g("name"), g("device")
+            if not name or dev.lower().startswith("total") or (legacy and (not dev or dev.lower().startswith("head office"))): stats["skipped"] += 1; continue
+            place = ""
+            if dev and not legacy and "loc" not in cmap and default_dev and not _DEVICE_WORD.search(dev):
+                place, dev = dev, ""; stats["inferred"] += 1                    # a place name typed under "Device provided": it is the location, and the device is the sheet's usual one
+            loc, code, desig = g("loc") or place or loc_default, g("code"), g("desig")
+            if not code and re.fullmatch(r"\d{3,}", g("serial")): code = g("serial")        # a "Sr" column often mixes serial numbers (1, 2, 3...) with real Employee IDs (3007, 7222...)
+            did = dept_id(g("dept") or dept)
             inactive = g("status").lower() == "inactive"
-            nc = norm_code(cells[0]); eid = by_code.get(nc) if nc else None          # same Employee ID = same person
-            if eid is None:                                                       # else same name, unless both have different IDs
-                eid = next((i for i in by_name.get(norm_name(name), []) if not (nc and code_of[i] and code_of[i] != nc)), None)
+            nc, nd = norm_code(code), _hk(desig); eid = by_code.get(nc) if nc else None          # same Employee ID = same person
+            if eid is None:                                                       # else same name, unless the IDs or the designations differ
+                eid = next((i for i in by_name.get(norm_name(name), []) if not (nc and code_of[i] and code_of[i] != nc) and not (nd and desig_of[i] and desig_of[i] != nd)), None)
                 if eid is not None and nc and not code_of[eid]:
-                    c.execute("UPDATE employees SET emp_code=? WHERE id=?", (cells[0], eid)); code_of[eid] = nc; by_code.setdefault(nc, eid)
+                    c.execute("UPDATE employees SET emp_code=? WHERE id=?", (code, eid)); code_of[eid] = nc; by_code.setdefault(nc, eid)
             if eid is None:
                 eid = c.execute("INSERT INTO employees(emp_code,name,designation,department_id,location,status,created) VALUES (?,?,?,?,?,?,?)",
-                    (cells[0], name, cells[2], depts.get(dept.lower()), loc, "Inactive" if inactive else "Active", now())).lastrowid
-                register(eid, cells[0], name); stats["users"] += 1
+                    (code, name, desig, did, loc, "Inactive" if inactive else "Active", now())).lastrowid
+                register(eid, code, name, desig); stats["users"] += 1
             else:
                 if eid in pre_existing: reused.add(eid)
+                else: stats["merged"] += 1                                  # another row for someone created earlier in this same import
+                c.execute("UPDATE employees SET designation=COALESCE(NULLIF(designation,''),?), location=COALESCE(NULLIF(location,''),?), department_id=COALESCE(department_id,?) WHERE id=?", (desig, loc, did, eid))
                 if inactive: c.execute("UPDATE employees SET status='Inactive' WHERE id=?", (eid,))
             st = "Inactive" if inactive else "Assigned"
-            cat, own = _norm_type(dev); mac = g("mac").lower()
-            if mac and mac in macs: stats["duplicates"] += 1; mac = ""
-            elif mac: macs.add(mac)
-            add_asset(cat, eid, g("model"), st, own, mac=mac, cpu=g("cpu"), ram=g("ram"), display=g("display") if g("display").lower() != "no" else "")
+            if dev: cat, own = _norm_type(dev)
+            elif (place or any(g(k) for k in ("model", "cpu", "ram", "mac"))) and default_dev: cat, own = default_dev, "Company"
+            else: cat = None
+            if cat:
+                mac = g("mac").lower()
+                if mac and mac in macs: stats["duplicates"] += 1; mac = ""
+                elif mac: macs.add(mac)
+                disp = "" if g("display").lower() == "no" else re.sub(r"""^(\d{1,2})'(\d)"?$""", r'\1.\2"', g("display"))          # 15'6" -> 15.6"
+                add_asset(cat, eid, g("model"), st, own, mac=mac, cpu=g("cpu"), ram=g("ram"), display=disp)
             kb = ""
             if "kbm" in cmap and cmap["kbm"] < len(row) and row[cmap["kbm"]] is not None:     # raw cell: clean() would flatten line breaks
                 kb = clean(re.sub(r"[\r\n]+", " / ", str(row[cmap["kbm"]])))
-                if kb in ("-", "—"): kb = ""
+                if kb in ("-", "\u2014"): kb = ""
             for part in split_peripherals(kb):
                 pl = part.lower()
-                if not part or pl in ("no", "none", "n/a") or "personal" in pl: continue
+                if not part or pl in _NO or "personal" in pl: continue
                 k = periph_kind(part)
                 if k: add_asset(k, eid, part, st)
-            for k, key2 in (("Mousepad", "pad"), ("Headphones", "hp"), ("Mobile", "mob")):
-                if g(key2).lower() in ("yes", "y"): add_asset(k, eid, "", st)
+            for k, key2 in (("Mousepad", "pad"), ("Headphones", "hp"), ("Mobile", "mob"), ("Laptop Bag", "bag")):
+                if g(key2).lower() in _YES: add_asset(k, eid, "", st)
             u = g("usb")
-            if u and u.lower() not in ("no", "none", "n/a"): add_asset("USB/HDD", eid, u, st)
+            if u.lower() in _YES: add_asset("USB/HDD", eid, "", st)
+            elif u.lower() not in _NO: add_asset("USB/HDD", eid, u, st)
+    if not stats["sheets"]:
+        raise ApiError("Nothing could be imported: no sheet has a header row with a Name column and a Device provided column.", 400, {"sheets": stats["skipped_sheets"]})
     stats["existing"] = len(reused)
     log(c, "Import", f"Excel import: {stats['users']} users, {stats['assets']} assets" + (f"; {stats['existing']} user(s) already existed and were reused" if reused else ""))
     return stats
@@ -616,7 +712,7 @@ def export_xlsx(c, kind, q):
         if ids: data = [r for r in data if r["id"] in ids]
         cols = [("tag", "Asset Tag"), ("category", "Category"), ("model", "Model"), ("serial", "Serial"), ("mac", "MAC"), ("cpu", "CPU"),
                 ("ram_storage", "Storage + Memory"), ("display", "Display"), ("status", "Status"), ("ownership", "Ownership"), ("employee_name", "Assigned To"),
-                ("department", "Department"), ("assigned_date", "Issued On"), ("purchase_date", "Purchased"), ("warranty_until", "Warranty Until"), ("notes", "Notes")]
+                ("location", "Location"), ("department", "Department"), ("assigned_date", "Issued On"), ("purchase_date", "Purchased"), ("warranty_until", "Warranty Until"), ("notes", "Notes")]
     elif kind == "users":
         ws.title = "Users"; data = rows(c, EMP_SQL + " ORDER BY d.name,e.name")
         ids = {int(x) for x in (q.get("ids") or [""])[0].split(",") if x.strip().isdigit()}
@@ -627,7 +723,7 @@ def export_xlsx(c, kind, q):
         ws.title = "Issuance Master"; data = issuance(c, q)
         cols = [("emp_code", "Emp ID"), ("name", "Name"), ("designation", "Designation"), ("department", "Department"), ("device", "Device provided"),
                 ("tag", "Asset Tag"), ("mac", "MAC Address"), ("model", "Model"), ("cpu", "CPU"), ("ram_storage", "Storage + Memory"), ("display", "Display"),
-                ("kb_mouse", "Mouse / Keyboard"), ("mousepad", "Mousepad"), ("headphones", "Headphones"), ("mobile", "Mobile"), ("usb_hdd", "USB/HDD"), ("status", "Status")]
+                ("kb_mouse", "Mouse / Keyboard"), ("mousepad", "Mousepad"), ("headphones", "Headphones"), ("mobile", "Mobile"), ("laptop_bag", "Laptop Bag"), ("usb_hdd", "USB/HDD"), ("status", "Status")]
     ws.append([x[1] for x in cols])
     for cell in ws[1]:
         cell.font = Font(bold=True, color="FFFFFF"); cell.fill = PatternFill("solid", fgColor="3B3FD8"); cell.alignment = Alignment(horizontal="center")
@@ -834,6 +930,7 @@ class Handler(BaseHTTPRequestHandler):
             return get_settings(c)
         if r == "check-update": return check_update()
         if r == "history" and m == "GET": return HISTORY.status()
+        if r == "locations" and m == "GET": return location_summary(c)
         if r == "repair" and sub == "peripherals": return repair_peripherals(c, apply=(m == "POST"))
         if r == "repair" and sub == "duplicate-users": return find_duplicate_users(c) if m == "GET" else merge_users(c, body.get("merges"))
         if r in ("undo", "redo") and m == "POST": return HISTORY.step(c, r)
